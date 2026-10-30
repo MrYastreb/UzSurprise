@@ -63,11 +63,9 @@ export default function Catalog({ user }) {
     fetchReferences();
   }, []);
 
-  // 2. Загрузка товаров из базы
+  // 2. Загрузка товаров из базы (теперь доступна и для гостей)
   useEffect(() => {
     const fetchProducts = async () => {
-      if (!user) return;
-
       try {
         setLoading(true);
         setError(null);
@@ -89,8 +87,8 @@ export default function Catalog({ user }) {
         const { data: productsData, error: productsError } = await query;
         if (productsError) throw productsError;
 
-        // Исключаем товары текущего продавца
-        const filtered = productsData.filter(p => p.shops.owner_id !== user?.id);
+        // Исключаем товары текущего продавца (если пользователь авторизован)
+        const filtered = user ? productsData.filter(p => p.shops.owner_id !== user.id) : productsData;
         setProducts(filtered);
       } catch (err) {
         console.error('Ошибка загрузки товаров:', err);
