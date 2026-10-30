@@ -163,7 +163,9 @@
   "shopsPage": {
     "title": "All Shops",
     "address": "Address:",
-    "goToShop": "Go →"
+    "goToShop": "Go →",
+    "emptyTitle": "No shops added yet",
+    "emptySubtitleGuest": "Sign in to create your own shop"
   },
   "myShopsPage": {
     "title": "My Shops",
@@ -431,19 +433,19 @@
     "dateLabel": "Order date: {{date}}"
   },
   "registerPage": {
-  "title": "Register",
-  "errEmailRequired": "Email is required",
-  "errPasswordRequired": "Password is required",
-  "errPasswordLength": "Password must be at least 6 characters long",
-  "errPasswordMatch": "Passwords do not match",
-  "successAlert": "Registration successful! Welcome!",
-  "errGeneral": "Registration error: {{error}}",
-  "emailLabel": "Email",
-  "passwordLabel": "Password",
-  "confirmPasswordLabel": "Confirm password",
-  "submitBtn": "Register",
-  "submittingBtn": "Registering...",
-  "hasAccount": "Already have an account? ",
-  "loginLink": "Sign in"
+    "title": "Register",
+    "errEmailRequired": "Email is required",
+    "errPasswordRequired": "Password is required",
+    "errPasswordLength": "Password must be at least 6 characters long",
+    "errPasswordMatch": "Passwords do not match",
+    "successAlert": "Registration successful! Welcome!",
+    "errGeneral": "Registration error: {{error}}",
+    "emailLabel": "Email",
+    "passwordLabel": "Password",
+    "confirmPasswordLabel": "Confirm password",
+    "submitBtn": "Register",
+    "submittingBtn": "Registering...",
+    "hasAccount": "Already have an account? ",
+    "loginLink": "Sign in"
   }
 }
