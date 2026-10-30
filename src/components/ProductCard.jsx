@@ -1,0 +1,447 @@
+// src/components/ProductCard.jsx
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { supabase } from '../utils/supabaseClient';
+
+export default function ProductCard({ product, user, userShops, isSellerMode }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [error, setError] = useState(null);
+  const [isAddingToCart, setIsAddingToCart] = useState(false);
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [showReceiverForm, setShowReceiverForm] = useState(false);
+  const [receiverData, setReceiverData] = useState({
+    name: '',
+    phone: '',
+    city: 'Ташкент',
+    address: '',
+    comment: ''
+  });
+
+  const isOwner = user && userShops && userShops.some(shop => shop.id === product.shop_id);
+  const showButtons = user && !isOwner && !isSellerMode;
+
+  const getProductName = () => {
+    return product.name_ru || product.name_uz || product.name || 'Без названия';
+  };
+
+  const getProductDescription = () => {
+    return product.description || product.description_ru || product.description_uz || t('productCard.noDescription');
+  };
+
+  const formatPrice = (price) => {
+    return new Intl.NumberFormat('ru-UZ').format(price) + ' UZS';
+  };
+
+  const addToCart = async () => {
+    try {
+      setIsAddingToCart(true);
+      setError(null);
+      let cart = JSON.parse(localStorage.getItem('cart')) || [];
+      const existingItem = cart.find(item => item.id === product.id);
+      if (existingItem) {
+        existingItem.quantity += 1;
+      } else {
+        cart.push({ ...product, quantity: 1 });
+      }
+      localStorage.setItem('cart', JSON.stringify(cart));
+      alert(t('productCard.addedToCart', { name: getProductName() }));
+    } catch (err) {
+      console.error('Error adding to cart:', err);
+      setError(t('productCard.cartError') + err.message);
+    } finally {
+      setIsAddingToCart(false);
+    }
+  };
+
+  const placeOrder = () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    setShowReceiverForm(true);
+  };
+
+  const openChat = () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    navigate(`/chat/${product.shop_id}`);
+  };
+
+  const handleReceiverSubmit = async (e) => {
+    e.preventDefault();
+    if (!receiverData.name || !receiverData.phone) {
+      alert(t('productCard.fillReceiver'));
+      return;
+    }
+    try {
+      setIsPlacingOrder(true);
+      setError(null);
+      const totalAmount = product.price;
+      
+      const { data: orderResult, error: orderError } = await supabase
+        .rpc('create_order', {
+          p_buyer_id: user.id,
+          p_shop_id: product.shop_id,
+          p_amount: totalAmount,
+          p_receiver_name: receiverData.name,
+          p_receiver_phone: receiverData.phone,
+          p_delivery_city: receiverData.city,
+          p_delivery_address: receiverData.address,
+          p_delivery_longitude: null,
+          p_delivery_latitude: null,
+          p_delivery_date: null,
+          p_gift_message: receiverData.comment
+        });
+        
+      if (orderError) throw orderError;
+      if (!orderResult?.success) {
+        alert(t('productCard.orderError') + (orderResult?.error || 'Не удалось создать заказ'));
+        setIsPlacingOrder(false);
+        return;
+      }
+      const orderId = orderResult.order_id;
+      const { error: itemsError } = await supabase
+        .from('order_items')
+        .insert({
+          order_id: orderId,
+          product_id: product.id,
+          quantity: 1,
+          price: product.price
+        });
+      if (itemsError) {
+        await supabase.rpc('refund_order_payment', { p_order_id: orderId });
+        throw itemsError;
+      }
+      alert(
+        t('productCard.orderSuccess', {
+          name: getProductName(),
+          price: formatPrice(totalAmount),
+          balance: orderResult.new_buyer_balance,
+          receiver: receiverData.name,
+          phone: receiverData.phone
+        })
+      );
+      setShowReceiverForm(false);
+      setReceiverData({ name: '', phone: '', city: 'Ташкент', address: '', comment: '' });
+      navigate('/my-orders');
+    } catch (err) {
+      console.error('Error placing order:', err);
+      setError(t('productCard.orderPlaceError') + err.message);
+    } finally {
+      setIsPlacingOrder(false);
+    }
+  };
+
+  return (
+    <>
+      <div style={{
+        border: '1px solid #eee',
+        borderRadius: '8px',
+        overflow: 'hidden',
+        boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
+        transition: 'transform 0.2s',
+        backgroundColor: 'white'
+      }}>
+        <div style={{
+          height: '200px',
+          backgroundColor: '#f9f9f9',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center'
+        }}>
+          {product.image_url ? (
+            <img
+              src={product.image_url}
+              alt={getProductName()}
+              style={{ maxWidth: '100%', maxHeight: '180px', objectFit: 'contain' }}
+              onError={(e) => {
+                e.target.src = '/placeholder.png';
+                e.target.alt = t('productCard.noImage');
+              }}
+            />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+              <span style={{ fontSize: '3rem' }}>🌸</span>
+              <span style={{ color: '#666' }}>{t('productCard.noImage')}</span>
+            </div>
+          )}
+        </div>
+        <div style={{ padding: '15px' }}>
+          <h3 style={{ margin: '0 0 5px 0', fontSize: '1.1rem', fontWeight: '500', color: '#333' }}>
+            {getProductName()}
+          </h3>
+          <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '10px', minHeight: '40px' }}>
+            {getProductDescription()}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+            <div style={{ fontWeight: 'bold', color: '#e91e63', fontSize: '1.1rem' }}>
+              {formatPrice(product.price)}
+            </div>
+          </div>
+          {isOwner ? (
+            <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
+              <button
+                onClick={() => navigate(`/edit-product/${product.id}`)}
+                style={{ backgroundColor: '#f0f0f0', color: '#333', border: 'none', padding: '6px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.9rem' }}
+              >
+                {t('productCard.edit')}
+              </button>
+              <button
+                onClick={() => {
+                  if (window.confirm(t('productCard.deleteConfirm'))) {
+                    // Логика удаления
+                  }
+                }}
+                style={{ backgroundColor: '#ffebee', color: '#e53935', border: 'none', padding: '6px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.9rem' }}
+              >
+                {t('productCard.delete')}
+              </button>
+            </div>
+          ) : showButtons ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: '10px' }}>
+              <button
+                onClick={addToCart}
+                disabled={isAddingToCart}
+                style={{
+                  width: '100%',
+                  backgroundColor: isAddingToCart ? '#ccc' : '#666',
+                  color: 'white',
+                  border: 'none',
+                  padding: '8px 5px',
+                  borderRadius: '4px',
+                  cursor: isAddingToCart ? 'not-allowed' : 'pointer',
+                  fontSize: '0.85rem'
+                }}
+              >
+                {isAddingToCart ? '...' : t('productCard.addToCart')}
+              </button>
+              <button
+                onClick={placeOrder}
+                disabled={isPlacingOrder}
+                style={{
+                  width: '100%',
+                  backgroundColor: isPlacingOrder ? '#ccc' : '#e91e63',
+                  color: 'white',
+                  border: 'none',
+                  padding: '8px 5px',
+                  borderRadius: '4px',
+                  cursor: isPlacingOrder ? 'not-allowed' : 'pointer',
+                  fontSize: '0.85rem'
+                }}
+              >
+                {isPlacingOrder ? '...' : t('productCard.order')}
+              </button>
+              <button
+                onClick={openChat}
+                style={{
+                  width: '100%',
+                  backgroundColor: '#2196f3',
+                  color: 'white',
+                  border: 'none',
+                  padding: '8px 5px',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                  fontSize: '0.85rem'
+                }}
+              >
+                {t('productCard.chat')}
+              </button>
+            </div>
+          ) : (
+            <div style={{
+              width: '100%',
+              padding: '8px 10px',
+              borderRadius: '4px',
+              backgroundColor: '#f0f0f0',
+              textAlign: 'center',
+              fontSize: '0.9rem',
+              marginTop: '10px',
+              color: '#666'
+            }}>
+              {isSellerMode ? t('productCard.sellerMode') : user ? t('productCard.owner') : t('productCard.loginToOrder')}
+            </div>
+          )}
+          {error && (
+            <div style={{ color: 'red', fontSize: '0.8rem', marginTop: '5px' }}>{error}</div>
+          )}
+        </div>
+      </div>
+      {showReceiverForm && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            padding: '25px',
+            borderRadius: '12px',
+            maxWidth: '500px',
+            width: '100%',
+            maxHeight: '90vh',
+            overflowY: 'auto',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.3)'
+          }}>
+            <h2 style={{ marginBottom: '20px', color: '#333', fontSize: '1.5rem' }}>
+              {t('productCard.receiverTitle')}
+            </h2>
+            <form onSubmit={handleReceiverSubmit}>
+              <div style={{ marginBottom: '15px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>
+                  {t('productCard.receiverName')}
+                </label>
+                <input
+                  type="text"
+                  value={receiverData.name}
+                  onChange={(e) => setReceiverData({...receiverData, name: e.target.value})}
+                  placeholder={t('productCard.receiverNamePlaceholder')}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #ddd',
+                    borderRadius: '6px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                  required
+                />
+              </div>
+              <div style={{ marginBottom: '15px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>
+                  {t('productCard.receiverPhone')}
+                </label>
+                <input
+                  type="tel"
+                  value={receiverData.phone}
+                  onChange={(e) => setReceiverData({...receiverData, phone: e.target.value})}
+                  placeholder={t('productCard.receiverPhonePlaceholder')}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #ddd',
+                    borderRadius: '6px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                  required
+                />
+              </div>
+              <div style={{ marginBottom: '15px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>
+                  {t('productCard.deliveryCity')}
+                </label>
+                <select
+                  value={receiverData.city}
+                  onChange={(e) => setReceiverData({...receiverData, city: e.target.value})}
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #ddd',
+                    borderRadius: '6px',
+                    fontSize: '1rem',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  <option value="Ташкент">{t('productCard.cityTashkent')}</option>
+                  <option value="Самарканд">{t('productCard.citySamarkand')}</option>
+                  <option value="Бухара">{t('productCard.cityBukhara')}</option>
+                  <option value="Хива">{t('productCard.cityKhiva')}</option>
+                  <option value="Другой">{t('productCard.cityOther')}</option>
+                </select>
+              </div>
+              <div style={{ marginBottom: '15px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>
+                  {t('productCard.deliveryAddress')}
+                </label>
+                <textarea
+                  value={receiverData.address}
+                  onChange={(e) => setReceiverData({...receiverData, address: e.target.value})}
+                  placeholder={t('productCard.addressPlaceholder')}
+                  rows="3"
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #ddd',
+                    borderRadius: '6px',
+                    fontSize: '1rem',
+                    resize: 'vertical',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>
+                  {t('productCard.comment')}
+                </label>
+                <textarea
+                  value={receiverData.comment}
+                  onChange={(e) => setReceiverData({...receiverData, comment: e.target.value})}
+                  placeholder={t('productCard.commentPlaceholder')}
+                  rows="2"
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #ddd',
+                    borderRadius: '6px',
+                    fontSize: '1rem',
+                    resize: 'vertical',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReceiverForm(false);
+                    setReceiverData({ name: '', phone: '', city: 'Ташкент', address: '', comment: '' });
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    backgroundColor: '#6c757d',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontSize: '1rem'
+                  }}
+                >
+                  {t('productCard.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPlacingOrder}
+                  style={{
+                    flex: 1,
+                    padding: '12px',
+                    backgroundColor: isPlacingOrder ? '#ccc' : '#e91e63',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: isPlacingOrder ? 'not-allowed' : 'pointer',
+                    fontSize: '1rem'
+                  }}
+                >
+                  {isPlacingOrder ? t('productCard.processing') : t('productCard.confirmOrder')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

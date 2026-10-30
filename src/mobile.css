@@ -1,0 +1,298 @@
+/* src/mobile.css */
+/* ============================================
+МОБИЛЬНЫЕ СТИЛИ (до 768px)
+============================================ */
+
+@media (max-width: 768px) {
+  /* Общие стили */
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  /* Контент */
+  .content {
+    padding: 10px !important;
+  }
+
+  /* Заголовки */
+  h1 {
+    font-size: 1.5rem !important;
+    margin-bottom: 10px !important;
+  }
+
+  h2 {
+    font-size: 1.3rem !important;
+    margin-bottom: 10px !important;
+  }
+
+  h3 {
+    font-size: 1.1rem !important;
+  }
+
+  /* Карточки заказов */
+  .seller-orders-page,
+  .seller-orders-page > div {
+    padding: 10px !important;
+  }
+
+  .seller-orders-page h2 {
+    font-size: 1.2rem !important;
+  }
+
+  /* Кнопки вкладок */
+  .seller-orders-page button[style*="Активные"],
+  .seller-orders-page button[style*="Архив"] {
+    padding: 8px 12px !important;
+    font-size: 0.85rem !important;
+  }
+
+  /* Карточки товаров */
+  .seller-orders-page img {
+    width: 60px !important;
+    height: 60px !important;
+  }
+
+  /* Адрес доставки */
+  .seller-orders-page div[style*="e3f2fd"] {
+    padding: 10px !important;
+  }
+
+  /* Кнопки действий */
+  .seller-orders-page button {
+    padding: 10px !important;
+    font-size: 0.9rem !important;
+    min-width: 100% !important;
+  }
+
+  /* Страница баланса */
+  .balance-page,
+  .balance-page > div {
+    padding: 15px !important;
+  }
+
+  .balance-page h2 {
+    font-size: 1.2rem !important;
+  }
+
+  .balance-page strong {
+    font-size: 1.3rem !important;
+  }
+
+  /* Страница оформления заказа (CartPage) */
+  .cart-page,
+  .cart-page > div {
+    padding: 15px !important;
+  }
+
+  .cart-page h1 {
+    font-size: 1.5rem !important;
+  }
+
+  .cart-page table {
+    font-size: 0.85rem !important;
+  }
+
+  .cart-page table th,
+  .cart-page table td {
+    padding: 8px 5px !important;
+  }
+
+  .cart-page img {
+    width: 50px !important;
+    height: 50px !important;
+  }
+
+  .cart-page input,
+  .cart-page select,
+  .cart-page textarea {
+    padding: 10px !important;
+    font-size: 0.95rem !important;
+  }
+
+  .cart-page button {
+    padding: 12px !important;
+    font-size: 1rem !important;
+  }
+
+  /* Страница деталей заказа (OrderPage) */
+  .order-page,
+  .order-page > div {
+    padding: 15px !important;
+  }
+
+  .order-page h1 {
+    font-size: 1.3rem !important;
+  }
+
+  .order-page img {
+    width: 50px !important;
+    height: 50px !important;
+    margin-right: 10px !important;
+  }
+
+  .order-page button {
+    padding: 10px 15px !important;
+    font-size: 0.9rem !important;
+    width: 100% !important;
+  }
+
+  /* Модальные окна */
+  .modal-overlay,
+  div[style*="position: fixed"] {
+    padding: 10px !important;
+  }
+
+  .modal-overlay > div,
+  div[style*="position: fixed"] > div {
+    padding: 20px !important;
+    max-width: 95% !important;
+  }
+
+  .modal-overlay h2,
+  .modal-overlay h3,
+  div[style*="position: fixed"] h2,
+  div[style*="position: fixed"] h3 {
+    font-size: 1.1rem !important;
+    margin-bottom: 15px !important;
+  }
+
+  .modal-overlay input,
+  .modal-overlay textarea,
+  .modal-overlay select,
+  div[style*="position: fixed"] input,
+  div[style*="position: fixed"] textarea,
+  div[style*="position: fixed"] select {
+    padding: 10px !important;
+    font-size: 0.95rem !important;
+  }
+
+  .modal-overlay button,
+  div[style*="position: fixed"] button {
+    padding: 10px !important;
+    font-size: 0.95rem !important;
+  }
+
+  /* Формы (CreateShopPage, EditShopPage) */
+  form {
+    gap: 15px !important;
+  }
+
+  form input,
+  form textarea,
+  form select {
+    padding: 10px !important;
+    font-size: 0.95rem !important;
+  }
+
+  form label {
+    font-size: 0.9rem !important;
+  }
+
+  form button {
+    padding: 12px !important;
+    font-size: 1rem !important;
+  }
+
+  /* Загрузка изображений */
+  div[style*="dashed"] {
+    padding: 20px !important;
+  }
+
+  div[style*="dashed"] svg {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  /* Footer */
+  .footer {
+    padding: 15px !important;
+    font-size: 0.8rem !important;
+    margin-top: 20px !important;
+  }
+
+  /* Кнопка 2GIS */
+  a[href*="2gis"] {
+    padding: 8px 12px !important;
+    font-size: 0.85rem !important;
+    display: block !important;
+    text-align: center !important;
+    margin-top: 8px !important;
+  }
+
+  /* Уменьшаем отступы в карточках */
+  div[style*="border: 1px solid"] {
+    padding: 12px !important;
+    margin: 8px 0 !important;
+  }
+
+  /* Адаптация таблиц */
+  table {
+    font-size: 0.85rem !important;
+  }
+
+  table th,
+  table td {
+    padding: 6px 4px !important;
+  }
+
+  /* Изображения товаров */
+  img[style*="object-fit"] {
+    max-width: 100% !important;
+  }
+
+  /* Кнопки на всю ширину */
+  button[style*="width: 100%"],
+  button[style*="flex: 1"] {
+    width: 100% !important;
+  }
+
+  /* Уменьшаем размер иконок */
+  span[style*="font-size: 1.8rem"],
+  span[style*="font-size: 1.5rem"] {
+    font-size: 1.3rem !important;
+  }
+}
+
+/* ============================================
+ОЧЕНЬ МАЛЕНЬКИЕ ЭКРАНЫ (до 480px)
+============================================ */
+
+@media (max-width: 480px) {
+  h1 {
+    font-size: 1.3rem !important;
+  }
+
+  h2 {
+    font-size: 1.1rem !important;
+  }
+
+  .seller-orders-page img {
+    width: 50px !important;
+    height: 50px !important;
+  }
+
+  .cart-page img {
+    width: 40px !important;
+    height: 40px !important;
+  }
+
+  .order-page img {
+    width: 40px !important;
+    height: 40px !important;
+  }
+}
+
+/* ============================================
+ПЛАНШЕТЫ (768px - 1024px)
+============================================ */
+
+@media (min-width: 769px) and (max-width: 1024px) {
+  .content {
+    padding: 15px !important;
+  }
+}

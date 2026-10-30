@@ -1,0 +1,299 @@
+// src/pages/MyOrdersPage.jsx
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { supabase } from '../utils/supabaseClient';
+import { fetchUserBalance } from '../utils/balance';
+
+export default function MyOrdersPage({ user }) {
+  const { t } = useTranslation();
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState(null);
+  const [balance, setBalance] = useState(0);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (user) {
+      fetchOrders();
+      refreshBalance();
+    }
+  }, [user]);
+
+  const refreshBalance = async () => {
+    const newBalance = await fetchUserBalance(user.id);
+    setBalance(newBalance);
+  };
+
+  const fetchOrders = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const { data, error } = await supabase
+        .from('orders')
+        .select(`
+          id, total_amount, status, created_at, cancellation_reason,
+          delivery_photo_url,
+          shops(name),
+          order_items(
+            id, quantity, price,
+            products(name_ru, image_url)
+          )
+        `)
+        .eq('buyer_id', user.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setOrders(data || []);
+    } catch (err) {
+      console.error('Ошибка загрузки заказов:', err);
+      setError(t('myOrdersPage.errorText'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancelOrder = async (orderId) => {
+    const order = orders.find(o => o.id === orderId);
+    if (!order || !['created', 'paid'].includes(order.status)) {
+      alert(t('myOrdersPage.cannotCancel'));
+      return;
+    }
+    if (!window.confirm(t('myOrdersPage.confirmCancel'))) {
+      return;
+    }
+    try {
+      setCancellingOrderId(orderId);
+
+      const { data: refundResult, error: refundError } = await supabase
+        .rpc('refund_order_payment', { p_order_id: orderId });
+
+      if (refundError || !refundResult?.success) {
+        throw refundError || new Error('Refund error');
+      }
+
+      await fetchOrders();
+      await refreshBalance();
+      alert(t('myOrdersPage.cancelSuccess', { amount: order.total_amount }));
+    } catch (err) {
+      console.error('Ошибка отмены заказа:', err);
+      alert(t('myOrdersPage.cancelError', { error: err.message }));
+    } finally {
+      setCancellingOrderId(null);
+    }
+  };
+
+  const getStatusBadge = (order) => {
+    if (order.status === 'cancelled') {
+      if (order.cancellation_reason) {
+        return (
+          <span style={{ color: '#d32f2f', fontWeight: 'bold', fontSize: '1rem' }}>
+            {t('myOrdersPage.statusCancelledBySeller')}
+          </span>
+        );
+      } else {
+        return (
+          <span style={{ color: '#9e9e9e', fontWeight: 'bold', fontSize: '1rem' }}>
+            {t('myOrdersPage.statusCancelledByBuyer')}
+          </span>
+        );
+      }
+    }
+    const statusMap = {
+      'created': { text: t('myOrdersPage.statusNew'), color: '#e91e63' },
+      'paid': { text: t('myOrdersPage.statusPaid'), color: '#ff9800' },
+      'shipped': { text: t('myOrdersPage.statusShipped'), color: '#2196f3' },
+      'delivered': { text: t('myOrdersPage.statusDelivered'), color: '#4caf50' },
+      'completed': { text: t('myOrdersPage.statusCompleted'), color: '#4caf50' }
+    };
+    const config = statusMap[order.status] || { text: order.status, color: '#333' };
+    return (
+      <span style={{
+        color: config.color,
+        fontWeight: 'bold',
+        fontSize: '1rem'
+      }}>
+        {config.text}
+      </span>
+    );
+  };
+
+  if (loading) {
+    return <div style={{ padding: '20px', textAlign: 'center' }}>{t('myOrdersPage.loading')}</div>;
+  }
+
+  if (error) {
+    return (
+      <div style={{ padding: '20px', textAlign: 'center', color: 'red' }}>
+        {error}
+        <button onClick={fetchOrders} style={{ marginTop: '10px', padding: '8px 16px' }}>
+          {t('myOrdersPage.retry')}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: '2.5rem', maxWidth: '800px', margin: '0 auto' }}>
+      <h1 style={{ fontSize: '2rem', marginBottom: '20px', color: '#333' }}>{t('myOrdersPage.title')}</h1>
+      {orders.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>
+          <p style={{ fontSize: '1.2rem', marginBottom: '20px' }}>{t('myOrdersPage.emptyTitle')}</p>
+          <button
+            onClick={() => navigate('/catalog')}
+            style={{
+              backgroundColor: '#e91e63',
+              color: 'white',
+              border: 'none',
+              padding: '12px 24px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '1rem'
+            }}
+          >
+            {t('myOrdersPage.toCatalog')}
+          </button>
+        </div>
+      ) : (
+        orders.map(order => {
+          const orderItem = order.order_items?.[0];
+          const product = orderItem?.products;
+          return (
+            <div
+              key={order.id}
+              style={{
+                border: '1px solid #e0e0e0',
+                borderRadius: '12px',
+                padding: '20px',
+                marginBottom: '20px',
+                backgroundColor: 'white',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: '#333' }}>
+                  {t('myOrdersPage.orderNum')}{order.id.substring(0, 8)}
+                </h3>
+                {getStatusBadge(order)}
+              </div>
+              <p style={{ color: '#666', marginBottom: '15px' }}>
+                {t('myOrdersPage.shop')} {order.shops?.name || '—'}
+              </p>
+              {product && (
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '15px',
+                  padding: '15px',
+                  backgroundColor: '#f9f9f9',
+                  borderRadius: '8px',
+                  marginBottom: '15px'
+                }}>
+                  {product.image_url && (
+                    <img
+                      src={product.image_url}
+                      alt={product.name_ru}
+                      style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '8px' }}
+                    />
+                  )}
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: '600', marginBottom: '5px', fontSize: '1.1rem' }}>
+                      {product.name_ru}
+                    </div>
+                    <div style={{ color: '#666', fontSize: '0.9rem' }}>
+                      {orderItem?.quantity} {t('myOrdersPage.pcs')} × {orderItem?.price} UZS
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {order.delivery_photo_url && (
+                <div style={{
+                  padding: '12px',
+                  backgroundColor: '#e8f5e9',
+                  borderRadius: '8px',
+                  marginBottom: '15px',
+                  border: '1px solid #a5d6a7'
+                }}>
+                  <div style={{ fontWeight: '600', marginBottom: '8px', color: '#2e7d32', fontSize: '0.95rem' }}>
+                    {t('myOrdersPage.deliveryPhoto')}
+                  </div>
+                  <img
+                    src={order.delivery_photo_url}
+                    alt="Delivery"
+                    style={{
+                      width: '100%',
+                      maxHeight: '300px',
+                      objectFit: 'contain',
+                      borderRadius: '6px',
+                      border: '1px solid #ddd',
+                      cursor: 'pointer'
+                    }}
+                    onClick={() => window.open(order.delivery_photo_url, '_blank')}
+                  />
+                  <div style={{ fontSize: '0.8rem', color: '#666', marginTop: '6px', textAlign: 'center' }}>
+                    {t('myOrdersPage.photoHint')}
+                  </div>
+                </div>
+              )}
+
+              {order.cancellation_reason && (
+                <div style={{
+                  padding: '10px',
+                  backgroundColor: '#ffebee',
+                  borderRadius: '8px',
+                  marginBottom: '15px',
+                  color: '#c62828',
+                  fontSize: '0.95rem'
+                }}>
+                  <strong>{t('myOrdersPage.cancelReason')}</strong> {order.cancellation_reason}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#333' }}>
+                  {t('myOrdersPage.amount')} {order.total_amount} UZS
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  {(order.status === 'created' || order.status === 'paid') && (
+                    <button
+                      onClick={() => handleCancelOrder(order.id)}
+                      disabled={cancellingOrderId === order.id}
+                      style={{
+                        backgroundColor: cancellingOrderId === order.id ? '#ccc' : '#ffebee',
+                        color: cancellingOrderId === order.id ? '#666' : '#c62828',
+                        border: '1px solid #ef9a9a',
+                        padding: '10px 20px',
+                        borderRadius: '8px',
+                        cursor: cancellingOrderId === order.id ? 'not-allowed' : 'pointer',
+                        fontWeight: '500',
+                        fontSize: '0.9rem'
+                      }}
+                    >
+                      {cancellingOrderId === order.id ? '...' : t('myOrdersPage.cancelBtn')}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => navigate(`/order/${order.id}`)}
+                    style={{
+                      backgroundColor: '#e91e63',
+                      color: 'white',
+                      border: 'none',
+                      padding: '10px 20px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: '500',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    {t('myOrdersPage.detailsBtn')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}

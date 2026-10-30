@@ -1,0 +1,126 @@
+.shop-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.shop-header {
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  margin-bottom: 30px;
+}
+
+.shop-info {
+  padding: 20px;
+}
+
+.shop-info h1 {
+  font-size: 1.8rem;
+  margin-bottom: 10px;
+  color: #e91e63;
+}
+
+.shop-description {
+  color: #666;
+  margin-bottom: 15px;
+}
+
+.shop-details {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #eee;
+}
+
+.shop-details p {
+  margin: 8px 0;
+}
+
+.shop-content {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.section-title {
+  font-size: 1.5rem;
+  margin-bottom: 20px;
+  color: #333;
+}
+
+.products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 25px;
+  margin-top: 20px;
+}
+
+.shop-contact {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid #eee;
+}
+
+.shop-contact h3 {
+  margin-bottom: 10px;
+  color: #333;
+}
+
+.shop-contact p {
+  color: #666;
+  margin-bottom: 15px;
+}
+
+.empty-products {
+  text-align: center;
+  padding: 30px;
+  color: #666;
+}
+
+.shop-loading, .error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  text-align: center;
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid rgba(233, 30, 99, 0.2);
+  border-top: 4px solid #e91e63;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-bottom: 15px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.error-container h2 {
+  color: #e91e63;
+  margin-bottom: 15px;
+}
+
+.error-container button, 
+.empty-products button {
+  background: #e91e63;
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 1rem;
+  margin-top: 15px;
+  transition: background 0.2s;
+}
+
+.error-container button:hover {
+  background: #c2185b;
+}

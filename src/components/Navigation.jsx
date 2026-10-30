@@ -1,0 +1,728 @@
+// src/components/Navigation.jsx
+import { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { supabase } from '../utils/supabaseClient';
+import LanguageSwitcher from './LanguageSwitcher';
+
+export default function Navigation({ user, activeShop, onToggleShop, isSellerMode, setIsSellerMode, unreadMessagesCount = 0 }) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [showShopSelector, setShowShopSelector] = useState(false);
+  const [logoutError, setLogoutError] = useState(null);
+  const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
+
+  const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance';
+  const currentActiveRole = isAdminPage ? 'admin' : (isSellerMode ? 'seller' : 'buyer');
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (showShopSelector) {
+      const timer = setTimeout(() => setShowShopSelector(false), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [showShopSelector]);
+
+  const handleShopSelectorClick = (e) => {
+    e.stopPropagation();
+    setShowShopSelector(!showShopSelector);
+  };
+
+  const handleShopSelect = (shop) => {
+    if (onToggleShop) onToggleShop(shop);
+    setShowShopSelector(false);
+  };
+
+  const handleLogout = async () => {
+    try {
+      setLogoutError(null);
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error && !error.message.toLowerCase().includes('session')) {
+        console.error('Supabase sign out error:', error);
+        setLogoutError(`Ошибка выхода: ${error.message}`);
+        return;
+      }
+      navigate('/login', { replace: true });
+    } catch (err) {
+      console.error('Unexpected error during logout:', err);
+      navigate('/login', { replace: true });
+    }
+  };
+
+  // ✅ МОБИЛЬНАЯ ВЕРСИЯ
+  if (isMobile) {
+    return (
+      <nav className="navigation" style={{
+        backgroundColor: 'white',
+        boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+        padding: '10px 0',
+        position: 'sticky',
+        top: 0,
+        zIndex: 1000
+      }}>
+        <div style={{
+          maxWidth: '100%',
+          margin: '0 auto',
+          padding: '0 10px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px'
+        }}>
+          {/* ✅ СТРОКА 1: Логотип */}
+          <Link to="/" style={{
+            textDecoration: 'none',
+            color: '#e91e63',
+            fontSize: '1.3rem',
+            fontWeight: 'bold',
+            textAlign: 'center',
+            display: 'block'
+          }}>
+            Surprise
+          </Link>
+
+          {/* ✅ СТРОКА 2: Кнопка Админ */}
+          {(user?.role === 'owner' || user?.role === 'admin') && (
+            <Link 
+              to="/admin" 
+              style={{
+                textDecoration: 'none',
+                fontWeight: 'bold',
+                padding: '10px',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+                backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : '#f1f3f5',
+                color: currentActiveRole === 'admin' ? 'white' : '#333',
+                textAlign: 'center',
+                display: 'block'
+              }}
+            >
+              👑 {t('nav.admin')}
+            </Link>
+          )}
+
+          {/* ✅ СТРОКА 3: Переключатель Покупатель/Продавец */}
+          {user && (
+            <div style={{ 
+              display: 'flex',
+              backgroundColor: '#f1f3f5', 
+              borderRadius: '25px', 
+              padding: '4px', 
+              border: '1px solid #e0e0e0',
+              width: '100%'
+            }}>
+              <button 
+                onClick={() => {
+                  setIsSellerMode(false);
+                  navigate('/shops');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '10px 12px',
+                  border: 'none',
+                  borderRadius: '20px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  backgroundColor: currentActiveRole === 'buyer' ? '#e91e63' : 'transparent',
+                  color: currentActiveRole === 'buyer' ? 'white' : '#333',
+                  boxShadow: currentActiveRole === 'buyer' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {t('nav.buyer')}
+              </button>
+              <button 
+                onClick={() => {
+                  setIsSellerMode(true);
+                  navigate('/manage-shops');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '10px 12px',
+                  border: 'none',
+                  borderRadius: '20px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  backgroundColor: currentActiveRole === 'seller' ? '#4caf50' : 'transparent',
+                  color: currentActiveRole === 'seller' ? 'white' : '#333',
+                  boxShadow: currentActiveRole === 'seller' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {t('nav.seller')}
+              </button>
+            </div>
+          )}
+
+          {/* ✅ СТРОКА 4: Переключатель языков */}
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '5px' }}>
+            <LanguageSwitcher />
+          </div>
+
+          {/* ✅ СТРОКА 5: Магазины / Кошелек / Выход */}
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
+            <Link 
+              to={isSellerMode ? "/manage-shops" : "/shops"}
+              style={{
+                flex: 2,
+                backgroundColor: '#f1f3f5',
+                color: '#333',
+                border: 'none',
+                padding: '12px 8px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '0.85rem',
+                fontWeight: '500',
+                textAlign: 'center',
+                textDecoration: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: '44px'
+              }}
+            >
+              {isSellerMode ? t('nav.myShops') : t('nav.shops')}
+            </Link>
+            {/* ✅ ИКОНКА БАЛАНСА (понятна на всех языках) */}
+            <Link to="/balance" 
+              style={{
+                flex: 1,
+                textDecoration: 'none',
+                backgroundColor: '#fff3e0',
+                borderRadius: '8px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '1.5rem',
+                minHeight: '44px'
+              }}>
+              💰
+            </Link>
+            {/* ✅ КНОПКА ВЫХОДА — ТЕКСТ (переводится на 3 языка) */}
+            <button onClick={handleLogout} 
+              style={{
+                flex: 1,
+                backgroundColor: '#e91e63',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontSize: '0.85rem',
+                fontWeight: '600',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minHeight: '44px',
+                padding: '12px 8px'
+              }}>
+              {t('nav.logout')}
+            </button>
+          </div>
+
+          {/* ✅ СТРОКА 6: Навигация */}
+          {!isAdminPage && (
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {!isSellerMode ? (
+                <>
+                  <Link to="/catalog" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px'
+                  }}>
+                    {t('nav.catalog')}
+                  </Link>
+                  <Link to="/cart" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px'
+                  }}>
+                    {t('nav.cart')}
+                  </Link>
+                  <Link to="/chat" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px',
+                    position: 'relative',
+                    overflow: 'visible'
+                  }}>
+                    {t('nav.chat')}
+                    {unreadMessagesCount > 0 && (
+                      <span style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        backgroundColor: '#e91e63',
+                        color: 'white',
+                        borderRadius: '10px',
+                        padding: '1px 5px',
+                        fontSize: '0.65rem',
+                        fontWeight: 'bold',
+                        minWidth: '16px',
+                        textAlign: 'center',
+                        zIndex: 10
+                      }}>
+                        {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                      </span>
+                    )}
+                  </Link>
+                  <Link to="/my-orders" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px'
+                  }}>
+                    {t('nav.myOrders')}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link to="/chat" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px',
+                    position: 'relative',
+                    overflow: 'visible'
+                  }}>
+                    {t('nav.chat')}
+                    {unreadMessagesCount > 0 && (
+                      <span style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        backgroundColor: '#e91e63',
+                        color: 'white',
+                        borderRadius: '10px',
+                        padding: '1px 5px',
+                        fontSize: '0.65rem',
+                        fontWeight: 'bold',
+                        minWidth: '16px',
+                        textAlign: 'center',
+                        zIndex: 10
+                      }}>
+                        {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                      </span>
+                    )}
+                  </Link>
+                  <Link to="/seller-orders" style={{
+                    flex: 1,
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    border: 'none',
+                    padding: '12px 8px',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                    textDecoration: 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px'
+                  }}>
+                    {t('nav.sellerOrders')}
+                  </Link>
+                  {user && user.isSeller && !isAdminPage && (
+                    <div style={{ position: 'relative', flex: 1 }}>
+                      <button 
+                        onClick={handleShopSelectorClick}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          minHeight: '44px',
+                          backgroundColor: '#f1f3f5',
+                          color: '#333',
+                          border: 'none',
+                          padding: '12px 8px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '0.85rem',
+                          fontWeight: '500',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '3px'
+                        }}
+                      >
+                        {activeShop ? (activeShop.name.length > 12 ? activeShop.name.substring(0, 12) + '...' : activeShop.name) : 'Магазин'}
+                        <span style={{ transform: showShopSelector ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s', fontSize: '0.7rem' }}>▼</span>
+                      </button>
+                      {showShopSelector && user.shops && user.shops.length > 0 && (
+                        <div style={{
+                          position: 'absolute',
+                          top: '100%',
+                          left: 0,
+                          right: 0,
+                          backgroundColor: 'white',
+                          border: '1px solid #ddd',
+                          borderRadius: '8px',
+                          boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+                          marginTop: '5px',
+                          zIndex: 1001
+                        }}>
+                          {user.shops.map(shop => (
+                            <div 
+                              key={shop.id} 
+                              onClick={() => handleShopSelect(shop)} 
+                              style={{ 
+                                padding: '12px 15px', 
+                                cursor: 'pointer', 
+                                backgroundColor: activeShop?.id === shop.id ? '#f5f5f5' : 'white',
+                                borderBottom: '1px solid #eee',
+                                fontSize: '0.9rem'
+                              }}
+                            >
+                              {shop.name}
+                              {activeShop?.id === shop.id && <span style={{ color: '#e91e63', marginLeft: '10px' }}>✓</span>}
+                            </div>
+                          ))}
+                          <div 
+                            onClick={() => navigate('/create-shop')} 
+                            style={{ 
+                              padding: '12px 15px', 
+                              cursor: 'pointer', 
+                              color: '#e91e63', 
+                              fontWeight: 'bold', 
+                              textAlign: 'center',
+                              borderTop: '2px solid #eee',
+                              fontSize: '0.9rem'
+                            }}
+                          >
+                            + Добавить магазин
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {logoutError && (
+            <div style={{ 
+              backgroundColor: '#ffdddd', 
+              color: 'red', 
+              padding: '10px', 
+              borderRadius: '8px',
+              fontSize: '0.85rem',
+              textAlign: 'center'
+            }}>
+              {logoutError}
+            </div>
+          )}
+        </div>
+      </nav>
+    );
+  }
+
+  // ✅ ДЕСКТОПНАЯ ВЕРСИЯ
+  return (
+    <nav className="navigation" style={{
+      backgroundColor: 'white',
+      boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+      padding: '15px 0',
+      position: 'sticky',
+      top: 0,
+      zIndex: 1000
+    }}>
+      <div className="container" style={{
+        maxWidth: '1200px',
+        margin: '0 auto',
+        padding: '0 20px',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '15px'
+      }}>
+        <Link to="/" style={{
+          textDecoration: 'none',
+          color: '#e91e63',
+          fontSize: '1.5rem',
+          fontWeight: 'bold'
+        }}>
+          Surprise
+        </Link>
+
+        <div className="nav-links" style={{
+          display: 'flex',
+          gap: '20px',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          flex: '1',
+          minWidth: '0'
+        }}>
+          {!isAdminPage && (
+            <>
+              <Link 
+                to={isSellerMode ? "/manage-shops" : "/shops"}
+                style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}
+              >
+                {isSellerMode ? t('nav.myShops') : t('nav.shops')}
+              </Link>
+              {!isSellerMode && (
+                <Link to="/catalog" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  {t('nav.catalog')}
+                </Link>
+              )}
+              <Link to="/chat" style={{ 
+                textDecoration: 'none', 
+                color: '#333', 
+                fontWeight: 500, 
+                whiteSpace: 'nowrap',
+                position: 'relative',
+                display: 'inline-block'
+              }}>
+                {t('nav.chat')}
+                {unreadMessagesCount > 0 && (
+                  <span style={{
+                    position: 'absolute',
+                    top: '-8px',
+                    right: '-12px',
+                    backgroundColor: '#e91e63',
+                    color: 'white',
+                    borderRadius: '10px',
+                    padding: '1px 5px',
+                    fontSize: '0.65rem',
+                    fontWeight: 'bold',
+                    minWidth: '16px',
+                    textAlign: 'center',
+                    zIndex: 10
+                  }}>
+                    {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                  </span>
+                )}
+              </Link>
+              {!isSellerMode && (
+                <Link to="/cart" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  {t('nav.cart')}
+                </Link>
+              )}
+              {!isSellerMode && (
+                <Link to="/my-orders" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  {t('nav.myOrders')}
+                </Link>
+              )}
+              {isSellerMode && (
+                <Link to="/seller-orders" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  {t('nav.sellerOrders')}
+                </Link>
+              )}
+            </>
+          )}
+
+          {(user?.role === 'owner' || user?.role === 'admin') && (
+            <Link 
+              to="/admin" 
+              style={{
+                textDecoration: 'none',
+                fontWeight: 'bold',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                whiteSpace: 'nowrap',
+                fontSize: '0.9rem',
+                backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : 'transparent',
+                color: currentActiveRole === 'admin' ? 'white' : '#333',
+                border: currentActiveRole === 'admin' ? '2px solid #d32f2f' : '2px solid transparent',
+                cursor: 'pointer'
+              }}
+            >
+              👑 {t('nav.admin')}
+            </Link>
+          )}
+
+          {user && user.isSeller && isSellerMode && !isAdminPage && (
+            <div style={{ position: 'relative' }}>
+              <button 
+                onClick={handleShopSelectorClick}
+                style={{
+                  backgroundColor: '#f0f0f0',
+                  color: '#333',
+                  border: 'none',
+                  padding: '6px 10px',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                  fontSize: '0.9rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {activeShop ? activeShop.name : 'Выберите магазин'}
+                <span style={{ transform: showShopSelector ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>▼</span>
+              </button>
+              {showShopSelector && user.shops && user.shops.length > 0 && (
+                <div style={{
+                  position: 'absolute', top: '100%', right: '0', backgroundColor: 'white',
+                  border: '1px solid #ddd', borderRadius: '4px', boxShadow: '0 2px 10px rgba(0,0,0,0.1)',
+                  marginTop: '5px', zIndex: 1001, minWidth: '200px'
+                }}>
+                  {user.shops.map(shop => (
+                    <div key={shop.id} onClick={() => handleShopSelect(shop)} style={{ padding: '10px 15px', cursor: 'pointer', backgroundColor: activeShop?.id === shop.id ? '#f5f5f5' : 'white' }}>
+                      <span>{shop.name}</span>
+                      {activeShop?.id === shop.id && <span style={{ color: '#e91e63' }}>✓</span>}
+                    </div>
+                  ))}
+                  <div onClick={() => navigate('/create-shop')} style={{ padding: '10px 15px', cursor: 'pointer', borderTop: '1px solid #eee', color: '#e91e63', fontWeight: 'bold', display: 'flex', justifyContent: 'center' }}>
+                    + Добавить магазин
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {user && (
+            <div style={{ 
+              display: 'flex',
+              alignItems: 'center',
+              backgroundColor: '#f1f3f5', 
+              borderRadius: '25px', 
+              padding: '4px', 
+              border: '1px solid #e0e0e0',
+              whiteSpace: 'nowrap'
+            }}>
+              <button 
+                onClick={() => {
+                  setIsSellerMode(false);
+                  navigate('/shops');
+                }}
+                style={{
+                  padding: '6px 12px',
+                  border: 'none',
+                  borderRadius: '20px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  backgroundColor: currentActiveRole === 'buyer' ? '#e91e63' : '#f0f0f0',
+                  color: currentActiveRole === 'buyer' ? 'white' : '#333',
+                  boxShadow: currentActiveRole === 'buyer' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {t('nav.buyer')}
+              </button>
+              <button 
+                onClick={() => {
+                  setIsSellerMode(true);
+                  navigate('/manage-shops');
+                }}
+                style={{
+                  padding: '6px 12px',
+                  border: 'none',
+                  borderRadius: '20px',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.85rem',
+                  backgroundColor: currentActiveRole === 'seller' ? '#4caf50' : '#f0f0f0',
+                  color: currentActiveRole === 'seller' ? 'white' : '#333',
+                  boxShadow: currentActiveRole === 'seller' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                  transition: 'all 0.2s'
+                }}
+              >
+                {t('nav.seller')}
+              </button>
+            </div>
+          )}
+
+          {/* ✅ Переключатель языков для десктопа */}
+          <LanguageSwitcher />
+
+          {user && (
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginLeft: '10px' }}>
+              {/* ✅ ИКОНКА БАЛАНСА (понятна на всех языках) */}
+              <Link to="/balance" 
+                style={{ textDecoration: 'none', fontSize: '1.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px', borderRadius: '50%', backgroundColor: '#fff3e0', width: '45px', height: '45px', flexShrink: 0 }}>
+                💰
+              </Link>
+              {/* ✅ КНОПКА ВЫХОДА — ТЕКСТ (переводится на 3 языка) */}
+              <button onClick={handleLogout} style={{ backgroundColor: '#e91e63', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                {t('nav.logout')}
+              </button>
+            </div>
+          )}
+
+          {!user && (
+            <Link to="/login" style={{ backgroundColor: '#e91e63', color: 'white', border: 'none', padding: '8px 15px', borderRadius: '4px', textDecoration: 'none', fontSize: '0.9rem', whiteSpace: 'nowrap', cursor: 'pointer' }}>
+              {t('nav.login')}
+            </Link>
+          )}
+
+          {logoutError && (
+            <div style={{ position: 'fixed', top: '20px', right: '20px', backgroundColor: '#ffdddd', color: 'red', padding: '10px 15px', borderRadius: '4px', zIndex: 1000, boxShadow: '0 2px 10px rgba(0,0,0,0.1)' }}>
+              {logoutError}
+            </div>
+          )}
+        </div>
+      </div>
+    </nav>
+  );
+}

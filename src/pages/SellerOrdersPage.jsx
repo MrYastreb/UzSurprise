@@ -1,0 +1,840 @@
+// src/pages/SellerOrdersPage.jsx
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { supabase } from '../utils/supabaseClient';
+import { fetchShopBalance } from '../utils/balance';
+
+// Функция для воспроизведения звука нового заказа
+const playOrderSound = () => {
+  try {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    oscillator.frequency.value = 600;
+    oscillator.type = 'square';
+    
+    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 1);
+  } catch (err) {
+    console.error('Ошибка воспроизведения звука заказа:', err);
+  }
+};
+
+// Функция для браузерных уведомлений
+const showBrowserNotification = (title, body) => {
+  if ('Notification' in window && Notification.permission === 'granted') {
+    new Notification(title, {
+      body: body,
+      icon: '/logo.png',
+      badge: '/badge.png'
+    });
+  }
+};
+
+export default function SellerOrdersPage({ activeShop }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [orders, setOrders] = useState([]);
+  const [balance, setBalance] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [activeTab, setActiveTab] = useState('active');
+  const [rejectingOrderId, setRejectingOrderId] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [showDeliveryModal, setShowDeliveryModal] = useState(false);
+  const [deliveryOrderId, setDeliveryOrderId] = useState(null);
+  const [deliveryPhotoFile, setDeliveryPhotoFile] = useState(null);
+  const [uploadingDelivery, setUploadingDelivery] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [notificationPermission, setNotificationPermission] = useState('default');
+
+  // Запрос разрешения на уведомления
+  useEffect(() => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().then(permission => {
+        setNotificationPermission(permission);
+      });
+    } else if ('Notification' in window) {
+      setNotificationPermission(Notification.permission);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeShop) {
+      fetchOrders();
+      refreshBalance();
+    } else {
+      setLoading(false);
+      setOrders([]);
+    }
+  }, [activeShop]);
+
+  // Real-time подписка на новые заказы
+  useEffect(() => {
+    if (!activeShop) return;
+
+    const channel = supabase
+      .channel(`shop-orders:${activeShop.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'orders',
+          filter: `shop_id=eq.${activeShop.id}`
+        },
+        (payload) => {
+          setOrders(prev => {
+            if (prev.some(order => order.id === payload.new.id)) {
+              return prev;
+            }
+            return [payload.new, ...prev];
+          });
+          
+          playOrderSound();
+          
+          if (document.hidden) {
+            showBrowserNotification(
+              '🛒 Новый заказ!',
+              `Заказ #${payload.new.id.substring(0, 8)} на сумму ${payload.new.total_amount} UZS`
+            );
+          } else {
+            setTimeout(() => {
+              alert(`🛒 Новый заказ!\n\nЗаказ #${payload.new.id.substring(0, 8)}\nСумма: ${payload.new.total_amount} UZS`);
+            }, 500);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [activeShop]);
+
+  const refreshBalance = async () => {
+    const newBalance = await fetchShopBalance(activeShop.id);
+    setBalance(newBalance);
+  };
+
+  const fetchOrders = async () => {
+    if (!activeShop) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const { data, error } = await supabase
+        .from('orders')
+        .select(`
+          id, total_amount, status, created_at, cancellation_reason,
+          delivery_address, receiver_name, receiver_phone,
+          delivery_city, delivery_longitude, delivery_latitude,
+          delivery_photo_url,
+          buyer_id,
+          order_items(
+            id, quantity, price,
+            products(name_ru, image_url)
+          )
+        `)
+        .eq('shop_id', activeShop.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setOrders(data || []);
+    } catch (err) {
+      console.error('Ошибка загрузки заказов продавца:', err);
+      setError('Не удалось загрузить заказы');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openRejectModal = (orderId) => {
+    setSelectedOrderId(orderId);
+    setRejectReason('');
+    setShowRejectModal(true);
+  };
+
+  const handleRejectOrder = async () => {
+    if (!selectedOrderId) return;
+    if (!rejectReason.trim()) {
+      alert('Пожалуйста, укажите причину отмены');
+      return;
+    }
+    try {
+      setRejectingOrderId(selectedOrderId);
+
+      const { data: refundResult, error: refundError } = await supabase
+        .rpc('refund_order_payment', { p_order_id: selectedOrderId });
+
+      if (refundError || !refundResult?.success) {
+        throw refundError || new Error('Ошибка возврата средств');
+      }
+
+      await supabase
+        .from('orders')
+        .update({ cancellation_reason: rejectReason.trim() })
+        .eq('id', selectedOrderId);
+
+      setShowRejectModal(false);
+      setSelectedOrderId(null);
+      setRejectReason('');
+      await fetchOrders();
+      await refreshBalance();
+      alert('✅ Заказ отклонён, средства возвращены покупателю.');
+    } catch (err) {
+      console.error('Ошибка при отклонении заказа:', err);
+      alert(`Ошибка: ${err.message}`);
+    } finally {
+      setRejectingOrderId(null);
+    }
+  };
+
+  const updateOrderStatus = async (orderId, newStatus) => {
+    if (!orderId) {
+      alert('Ошибка: не передан ID заказа!');
+      return;
+    }
+    if (newStatus === 'completed') {
+      openDeliveryModal(orderId);
+      return;
+    }
+    try {
+      const { error } = await supabase.rpc('update_order_status', {
+        p_order_id: orderId,
+        p_new_status: newStatus
+      });
+      if (error) throw error;
+      await fetchOrders();
+      await refreshBalance();
+    } catch (err) {
+      console.error('Ошибка обновления статуса:', err);
+      alert(`Ошибка: ${err.message}`);
+    }
+  };
+
+  const openDeliveryModal = (orderId) => {
+    setDeliveryOrderId(orderId);
+    setDeliveryPhotoFile(null);
+    setShowDeliveryModal(true);
+  };
+
+  const handleConfirmDelivery = async () => {
+    if (!deliveryOrderId) return;
+    if (!deliveryPhotoFile) {
+      alert('Пожалуйста, сделайте или прикрепите фото подтверждения доставки');
+      return;
+    }
+    try {
+      setUploadingDelivery(true);
+
+      const fileExt = deliveryPhotoFile.name.split('.').pop() || 'jpg';
+      const fileName = `${deliveryOrderId}_${Date.now()}.${fileExt}`;
+      const { error: uploadError } = await supabase.storage
+        .from('delivery-photos')
+        .upload(fileName, deliveryPhotoFile);
+
+      if (uploadError) throw uploadError;
+
+      const { data: { publicUrl } } = supabase.storage
+        .from('delivery-photos')
+        .getPublicUrl(fileName);
+
+      const { data, error } = await supabase.rpc('complete_order_delivery', {
+        p_order_id: deliveryOrderId,
+        p_delivery_photo_url: publicUrl
+      });
+
+      if (error) throw error;
+
+      if (!data?.success) {
+        alert('Ошибка: ' + data?.error);
+        return;
+      }
+
+      setShowDeliveryModal(false);
+      setDeliveryOrderId(null);
+      setDeliveryPhotoFile(null);
+      await fetchOrders();
+      await refreshBalance();
+
+      alert(
+        `✅ Доставка подтверждена!\n\n` +
+        `💰 Магазин: ${data.seller_share} UZS (95%)\n` +
+        `💰 Платформа: ${data.platform_share} UZS (5%)`
+      );
+    } catch (err) {
+      console.error('Ошибка подтверждения доставки:', err);
+      alert(`Ошибка: ${err.message}`);
+    } finally {
+      setUploadingDelivery(false);
+    }
+  };
+
+  const openChatWithBuyer = (buyerId) => {
+    navigate(`/chat/${buyerId}`);
+  };
+
+  const get2gisLink = (order) => {
+    const city = (order.delivery_city || 'Ташкент').toLowerCase();
+    if (
+      activeShop?.latitude && activeShop?.longitude &&
+      order.delivery_latitude && order.delivery_longitude
+    ) {
+      return `https://2gis.uz/${city}/route/from/${activeShop.longitude},${activeShop.latitude}/to/${order.delivery_longitude},${order.delivery_latitude}`;
+    }
+    if (order.delivery_latitude && order.delivery_longitude) {
+      return `https://2gis.uz/${city}/geo/${order.delivery_longitude},${order.delivery_latitude}`;
+    }
+    if (order.delivery_address) {
+      const address = encodeURIComponent(order.delivery_address);
+      return `https://2gis.uz/${city}/search/${address}`;
+    }
+    return `https://2gis.uz/${city}`;
+  };
+
+  const getStatusBadge = (order) => {
+    if (order.status === 'cancelled') {
+      if (order.cancellation_reason) {
+        return <span style={{ color: '#d32f2f', fontWeight: 'bold' }}>Отклонён продавцом</span>;
+      } else {
+        return <span style={{ color: '#9e9e9e', fontWeight: 'bold' }}>Отменён покупателем</span>;
+      }
+    }
+    const statusMap = {
+      'created': { text: 'Новый', color: '#e91e63' },
+      'paid': { text: 'Оплачен', color: '#ff9800' },
+      'shipped': { text: 'Отправлен', color: '#2196f3' },
+      'delivered': { text: 'Доставлен', color: '#4caf50' },
+      'completed': { text: 'Завершён', color: '#4caf50' }
+    };
+    const config = statusMap[order.status] || { text: order.status, color: '#333' };
+    return <span style={{ color: config.color, fontWeight: 'bold' }}>{config.text}</span>;
+  };
+
+  const filteredOrders = orders.filter(order => {
+    if (activeTab === 'active') {
+      return ['created', 'paid', 'shipped'].includes(order.status);
+    } else {
+      return ['delivered', 'completed', 'cancelled'].includes(order.status);
+    }
+  });
+
+  if (!activeShop) {
+    return (
+      <div style={{ padding: '2rem', textAlign: 'center' }}>
+        <h2>Выберите магазин в шапке сайта, чтобы просматривать его заказы.</h2>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return <div style={{ padding: '20px', textAlign: 'center' }}>Загрузка заказов магазина...</div>;
+  }
+
+  return (
+    <div className="seller-orders-page" style={{ width: '100%', maxWidth: '100%', padding: '16px', margin: '0 auto', boxSizing: 'border-box' }}>
+      <h1 style={{ fontSize: '1.75rem', marginBottom: '20px', color: '#333', wordBreak: 'break-word' }}>
+        {t('sellerOrdersPage.title')}{activeShop.name}
+      </h1>
+
+      {notificationPermission === 'denied' && (
+        <div style={{ padding: '10px', backgroundColor: '#fff3cd', borderRadius: '8px', marginBottom: '15px', fontSize: '0.9rem', boxSizing: 'border-box' }}>
+          {t('sellerOrdersPage.notificationsDisabled')}
+        </div>
+      )}
+
+      {/* ✅ Идентичный по ширине и поведению блок переключения вкладок 50% на 50% */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', width: '100%', marginBottom: '20px', backgroundColor: '#f0f0f0', padding: '4px', borderRadius: '10px', boxSizing: 'border-box' }}>
+        <button
+          onClick={() => setActiveTab('active')}
+          style={{
+            width: '100%',
+            padding: '12px 8px',
+            borderRadius: '8px',
+            border: 'none',
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            fontSize: '1rem',
+            backgroundColor: activeTab === 'active' ? '#e91e63' : 'transparent',
+            color: activeTab === 'active' ? 'white' : '#333',
+            transition: 'all 0.2s ease',
+            boxSizing: 'border-box',
+            textAlign: 'center',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          {t('sellerOrdersPage.activeTab')}
+        </button>
+        <button
+          onClick={() => setActiveTab('archive')}
+          style={{
+            width: '100%',
+            padding: '12px 8px',
+            borderRadius: '8px',
+            border: 'none',
+            cursor: 'pointer',
+            fontWeight: 'bold',
+            fontSize: '1rem',
+            backgroundColor: activeTab === 'archive' ? '#e91e63' : 'transparent',
+            color: activeTab === 'archive' ? 'white' : '#333',
+            transition: 'all 0.2s ease',
+            boxSizing: 'border-box',
+            textAlign: 'center',
+            whiteSpace: 'nowrap'
+          }}
+        >
+          {t('sellerOrdersPage.archiveTab')}
+        </button>
+      </div>
+
+      {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
+
+      {filteredOrders.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>
+          <p style={{ fontSize: '1.1rem' }}>{t('sellerOrdersPage.noOrders')}</p>
+        </div>
+      ) : (
+        filteredOrders.map(order => {
+          const orderItem = order.order_items?.[0];
+          const product = orderItem?.products;
+          return (
+            <div
+              key={order.id}
+              style={{
+                border: '1px solid #e0e0e0',
+                borderRadius: '12px',
+                padding: '16px',
+                marginBottom: '20px',
+                backgroundColor: 'white',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
+                boxSizing: 'border-box',
+                width: '100%'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <h3 style={{ margin: 0, fontSize: '1rem' }}>
+                  Заказ #{order.id.substring(0, 8)}
+                </h3>
+                <span style={{ fontSize: '0.8rem', color: '#888' }}>
+                  {new Date(order.created_at).toLocaleString()}
+                </span>
+              </div>
+
+              {product && (
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '10px',
+                  backgroundColor: '#f9f9f9',
+                  borderRadius: '8px',
+                  marginBottom: '12px'
+                }}>
+                  {product.image_url && (
+                    <img
+                      src={product.image_url}
+                      alt={product.name_ru}
+                      style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '6px' }}
+                    />
+                  )}
+                  <div>
+                    <div style={{ fontWeight: '600', marginBottom: '4px', fontSize: '0.95rem' }}>{product.name_ru}</div>
+                    <div style={{ color: '#666', fontSize: '0.85rem' }}>
+                      {orderItem?.quantity} шт. × {orderItem?.price} UZS
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div style={{
+                backgroundColor: '#e3f2fd',
+                padding: '10px',
+                borderRadius: '8px',
+                marginBottom: '12px',
+                fontSize: '0.85rem',
+                color: '#0d47a1',
+                boxSizing: 'border-box'
+              }}>
+                <div>🏙️ <strong>Город:</strong> {order.delivery_city || 'Не указан'}</div>
+                <div>📍 <strong>Адрес:</strong> {order.delivery_address || 'Не указан'}</div>
+                <div>👤 <strong>Получатель:</strong> {order.receiver_name || '—'}</div>
+                <div>📞 <strong>Телефон:</strong> {order.receiver_phone || '—'}</div>
+                {(order.delivery_address || (order.delivery_latitude && order.delivery_longitude)) && (
+                  <a
+                    href={get2gisLink(order)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      marginTop: '8px',
+                      padding: '6px 12px',
+                      backgroundColor: '#ffffff',
+                      color: '#0369a1',
+                      borderRadius: '6px',
+                      fontSize: '0.85rem',
+                      textDecoration: 'none',
+                      fontWeight: '500',
+                      border: '1px solid #bae6fd'
+                    }}
+                  >
+                    🗺️ Маршрут в 2GIS
+                  </a>
+                )}
+              </div>
+
+              {order.cancellation_reason && (
+                <div style={{
+                  padding: '10px',
+                  backgroundColor: '#ffebee',
+                  borderRadius: '8px',
+                  marginBottom: '12px',
+                  color: '#c62828',
+                  fontSize: '0.85rem'
+                }}>
+                  <strong>Причина отмены:</strong> {order.cancellation_reason}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <div style={{ fontSize: '1rem', fontWeight: 'bold' }}>
+                  Сумма: {order.total_amount} UZS
+                </div>
+                <div>
+                  Статус: {getStatusBadge(order)}
+                </div>
+              </div>
+
+              {order.status === 'created' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
+                  <button
+                    onClick={() => updateOrderStatus(order.id, 'paid')}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#4caf50',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    ✅ Принять заказ
+                  </button>
+                  <button
+                    onClick={() => openRejectModal(order.id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#ffebee',
+                      color: '#c62828',
+                      border: '1px solid #ef9a9a',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    ❌ Отклонить заказ
+                  </button>
+                  <button
+                    onClick={() => openChatWithBuyer(order.buyer_id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#2196f3',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    💬 Написать покупателю
+                  </button>
+                </div>
+              )}
+
+              {order.status === 'paid' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
+                  <button
+                    onClick={() => updateOrderStatus(order.id, 'shipped')}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#2196f3',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    📦 Отправить заказ
+                  </button>
+                  <button
+                    onClick={() => openRejectModal(order.id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#ffebee',
+                      color: '#c62828',
+                      border: '1px solid #ef9a9a',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    ❌ Отклонить заказ
+                  </button>
+                  <button
+                    onClick={() => openChatWithBuyer(order.buyer_id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#2196f3',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    💬 Написать покупателю
+                  </button>
+                </div>
+              )}
+
+              {order.status === 'shipped' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
+                  <button
+                    onClick={() => openDeliveryModal(order.id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#4caf50',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    📸 Доставлено (сделать фото)
+                  </button>
+                  <button
+                    onClick={() => openChatWithBuyer(order.buyer_id)}
+                    style={{
+                      width: '100%',
+                      backgroundColor: '#2196f3',
+                      color: 'white',
+                      border: 'none',
+                      padding: '14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: '1rem',
+                      textAlign: 'center',
+                      boxSizing: 'border-box'
+                    }}
+                  >
+                    💬 Написать покупателю
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+
+      {showRejectModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 2000,
+          padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            padding: '20px',
+            borderRadius: '12px',
+            maxWidth: '400px',
+            width: '100%',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+            boxSizing: 'border-box'
+          }}>
+            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Причина отклонения заказа</h3>
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Укажите причину (например: нет в наличии)"
+              rows={4}
+              style={{
+                width: '100%',
+                padding: '10px',
+                borderRadius: '8px',
+                border: '1px solid #ccc',
+                marginBottom: '15px',
+                resize: 'vertical',
+                boxSizing: 'border-box'
+              }}
+            />
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => setShowRejectModal(false)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  border: '1px solid #ccc',
+                  backgroundColor: 'white',
+                  cursor: 'pointer'
+                }}
+              >
+                Отмена
+              </button>
+              <button
+                onClick={handleRejectOrder}
+                disabled={rejectingOrderId !== null}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#d32f2f',
+                  color: 'white',
+                  cursor: 'pointer',
+                  fontWeight: '500'
+                }}
+              >
+                {rejectingOrderId ? 'Отправка...' : 'Подтвердить отказ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeliveryModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 2000,
+          padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            padding: '20px',
+            borderRadius: '12px',
+            maxWidth: '400px',
+            width: '100%',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
+            boxSizing: 'border-box'
+          }}>
+            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Подтверждение доставки</h3>
+            <p style={{ fontSize: '0.9rem', color: '#666', marginBottom: '15px' }}>
+              Сделайте фото получателя с товаром через камеру или выберите файл для завершения заказа и получения оплаты.
+            </p>
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{
+                display: 'block',
+                width: '100%',
+                padding: '12px',
+                backgroundColor: '#2196f3',
+                color: 'white',
+                textAlign: 'center',
+                borderRadius: '8px',
+                fontWeight: 'bold',
+                cursor: 'pointer',
+                boxSizing: 'border-box'
+              }}>
+                📷 Сделать фото / Выбрать из галереи
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files[0];
+                    if (file) {
+                      setDeliveryPhotoFile(file);
+                    }
+                  }}
+                  style={{ display: 'none' }}
+                />
+              </label>
+            </div>
+            {deliveryPhotoFile && (
+              <div style={{ marginBottom: '15px', fontSize: '0.85rem', color: '#333', textAlign: 'center' }}>
+                📁 Выбран файл: <strong>{deliveryPhotoFile.name}</strong> ({Math.round(deliveryPhotoFile.size / 1024)} KB)
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => setShowDeliveryModal(false)}
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: '8px',
+                  border: '1px solid #ccc',
+                  backgroundColor: 'white',
+                  cursor: 'pointer'
+                }}
+              >
+                Отмена
+              </button>
+              <button
+                onClick={handleConfirmDelivery}
+                disabled={uploadingDelivery}
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#4caf50',
+                  color: 'white',
+                  cursor: 'pointer',
+                  fontWeight: '500'
+                }}
+              >
+                {uploadingDelivery ? 'Загрузка...' : 'Подтвердить доставку'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

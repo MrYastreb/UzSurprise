@@ -1,0 +1,167 @@
+import { useState, useEffect } from 'react'
+import { useParams } from 'react-router-dom'
+import { 
+  getMessages, 
+  sendMessage, 
+  subscribeToMessages 
+} from '../services/supabase'
+import './Chat.css'
+
+export default function ChatPage() {
+  const { conversationId } = useParams()
+  const [messages, setMessages] = useState([])
+  const [newMessage, setNewMessage] = useState('')
+  const [seller, setSeller] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  
+  // Используем тестовый ID пользователя (в реальном проекте получайте из авторизации)
+  const userId = 'test_user_123'
+  
+  useEffect(() => {
+    if (!conversationId) {
+      setError('ID разговора не указан')
+      setLoading(false)
+      return
+    }
+
+    const loadMessages = async () => {
+      try {
+        const msgs = await getMessages(conversationId)
+        setMessages(msgs || [])
+        
+        // Определяем продавца (получателя)
+        if (msgs && msgs.length > 0) {
+          const sellerId = msgs[0].recipient_id === userId 
+            ? msgs[0].sender_id 
+            : msgs[0].recipient_id
+          
+          const { data: sellerData } = await supabase
+            .from('users')
+            .select('name')
+            .eq('id', sellerId)
+            .single()
+            
+          if (sellerData) {
+            setSeller(sellerData)
+          } else {
+            setError('Продавец не найден')
+          }
+        } else {
+          setError('Сообщения не найдены')
+        }
+      } catch (err) {
+        setError(`Ошибка загрузки сообщений: ${err.message}`)
+        console.error('Error loading messages:', err)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadMessages()
+
+    // Подписываемся на новые сообщения
+    const unsubscribe = subscribeToMessages(conversationId, (newMsg) => {
+      setMessages(prev => [...prev, newMsg])
+    })
+
+    return () => unsubscribe()
+  }, [conversationId, userId])
+
+  const handleSend = async () => {
+    if (!newMessage.trim() || !seller) return
+
+    try {
+      await sendMessage(
+        conversationId,
+        userId,
+        seller.id,
+        newMessage.trim()
+      )
+      
+      setNewMessage('')
+    } catch (err) {
+      setError(`Ошибка отправки сообщения: ${err.message}`)
+      console.error('Error sending message:', err)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="chat-container">
+        <div className="chat-loading">
+          <div className="loading-spinner"></div>
+          <p>Загрузка чата...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="chat-container">
+        <div className="chat-error">
+          <h2>Ошибка</h2>
+          <p>{error}</p>
+          <button onClick={() => window.location.reload()}>Попробовать снова</button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="chat-container">
+      <div className="chat-header">
+        <button className="back-button" onClick={() => window.history.back()}>
+          ← Назад
+        </button>
+        <h2>Чат с продавцом: {seller?.name || 'Загрузка...'}</h2>
+      </div>
+      
+      <div className="messages-container">
+        <div className="messages">
+          {messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`message ${msg.sender_id === userId ? 'sent' : 'received'}`}
+            >
+              <div className="message-content">
+                {msg.content}
+              </div>
+              <div className="message-time">
+                {new Date(msg.created_at).toLocaleTimeString([], { 
+                  hour: '2-digit', 
+                  minute: '2-digit' 
+                })}
+              </div>
+            </div>
+          ))}
+          
+          {messages.length === 0 && (
+            <div className="empty-chat">
+              <p>Начните диалог с продавцом</p>
+              <p className="hint">Введите сообщение и нажмите "Отправить"</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="message-input">
+        <input
+          type="text"
+          value={newMessage}
+          onChange={(e) => setNewMessage(e.target.value)}
+          onKeyPress={(e) => e.key === 'Enter' && handleSend()}
+          placeholder="Напишите сообщение..."
+        />
+        <button 
+          onClick={handleSend}
+          disabled={!newMessage.trim()}
+          className={newMessage.trim() ? 'active' : ''}
+        >
+          Отправить
+        </button>
+      </div>
+    </div>
+  )
+}
