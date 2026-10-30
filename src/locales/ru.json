@@ -163,7 +163,9 @@
   "shopsPage": {
     "title": "Все магазины",
     "address": "Адрес:",
-    "goToShop": "Перейти →"
+    "goToShop": "Перейти →",
+    "emptyTitle": "Магазины пока не добавлены",
+    "emptySubtitleGuest": "Войдите в систему, чтобы создать свой магазин"
   },
   "myShopsPage": {
     "title": "Мои магазины",
@@ -430,20 +432,20 @@
     "backToList": "← Назад к списку",
     "dateLabel": "Дата заказа: {{date}}"
   },
-   "registerPage": {
-  "title": "Регистрация",
-  "errEmailRequired": "Email обязателен",
-  "errPasswordRequired": "Пароль обязателен",
-  "errPasswordLength": "Пароль должен содержать не менее 6 символов",
-  "errPasswordMatch": "Пароли не совпадают",
-  "successAlert": "Регистрация успешна! Добро пожаловать!",
-  "errGeneral": "Ошибка при регистрации: {{error}}",
-  "emailLabel": "Email",
-  "passwordLabel": "Пароль",
-  "confirmPasswordLabel": "Подтвердите пароль",
-  "submitBtn": "Зарегистрироваться",
-  "submittingBtn": "Регистрация...",
-  "hasAccount": "Уже есть аккаунт? ",
-  "loginLink": "Войти"
+  "registerPage": {
+    "title": "Регистрация",
+    "errEmailRequired": "Email обязателен",
+    "errPasswordRequired": "Пароль обязателен",
+    "errPasswordLength": "Пароль должен содержать не менее 6 символов",
+    "errPasswordMatch": "Пароли не совпадают",
+    "successAlert": "Регистрация успешна! Добро пожаловать!",
+    "errGeneral": "Ошибка при регистрации: {{error}}",
+    "emailLabel": "Email",
+    "passwordLabel": "Пароль",
+    "confirmPasswordLabel": "Подтвердите пароль",
+    "submitBtn": "Зарегистрироваться",
+    "submittingBtn": "Регистрация...",
+    "hasAccount": "Уже есть аккаунт? ",
+    "loginLink": "Войти"
   }
-} 
+}
