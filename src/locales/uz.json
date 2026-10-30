@@ -163,7 +163,9 @@
   "shopsPage": {
     "title": "Barça dökonlar",
     "address": "Manzil:",
-    "goToShop": "Ötiş →"
+    "goToShop": "Ötiş →",
+    "emptyTitle": "Dökonlar hali qo'shilmagan",
+    "emptySubtitleGuest": "O'z do'koningizni yaratish uchun tizimga kiring"
   },
   "myShopsPage": {
     "title": "Mening dökonlarim",
@@ -431,19 +433,19 @@
     "dateLabel": "Buyurtma sanasi: {{date}}"
   },
   "registerPage": {
-  "title": "Röyxatdan ötiş",
-  "errEmailRequired": "Email kiritilişi şart",
-  "errPasswordRequired": "Parol kiritilişi şart",
-  "errPasswordLength": "Parol kamida 6 ta belgidan iborat bölişi kerak",
-  "errPasswordMatch": "Parollar mos kelmadi",
-  "successAlert": "Röyxatdan ötiş muvaffaqiyatli yakunlandi! Xuş kelibsiz!",
-  "errGeneral": "Röyxatdan ötişda xatolik: {{error}}",
-  "emailLabel": "Email",
-  "passwordLabel": "Parol",
-  "confirmPasswordLabel": "Parolni tasdiqlaş",
-  "submitBtn": "Röyxatdan ötiş",
-  "submittingBtn": "Röyxatdan ötilmoqda...",
-  "hasAccount": "Akkauntingiz bormi? ",
-  "loginLink": "Kiriş"
+    "title": "Röyxatdan ötiş",
+    "errEmailRequired": "Email kiritilişi şart",
+    "errPasswordRequired": "Parol kiritilişi şart",
+    "errPasswordLength": "Parol kamida 6 ta belgidan iborat bölişi kerak",
+    "errPasswordMatch": "Parollar mos kelmadi",
+    "successAlert": "Röyxatdan ötiş muvaffaqiyatli yakunlandi! Xuş kelibsiz!",
+    "errGeneral": "Röyxatdan ötişda xatolik: {{error}}",
+    "emailLabel": "Email",
+    "passwordLabel": "Parol",
+    "confirmPasswordLabel": "Parolni tasdiqlaş",
+    "submitBtn": "Röyxatdan ötiş",
+    "submittingBtn": "Röyxatdan ötilmoqda...",
+    "hasAccount": "Akkauntingiz bormi? ",
+    "loginLink": "Kiriş"
   }
 }
