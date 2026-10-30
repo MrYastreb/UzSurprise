@@ -1,7 +1,6 @@
 // src/pages/LoginPage.jsx
 import { useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 export default function LoginPage() {
@@ -187,12 +186,12 @@ export default function LoginPage() {
         )}
 
         <div style={{ textAlign: 'center', marginTop: '20px' }}>
-          <Link 
-            to="/" 
+          <span 
+            onClick={() => { window.location.href = '/'; }} 
             style={{ color: '#e91e63', cursor: 'pointer', textDecoration: 'underline' }}
           >
             {t('loginPage.backHome')}
-          </Link>
+          </span>
         </div>
       </div>
     </div>
