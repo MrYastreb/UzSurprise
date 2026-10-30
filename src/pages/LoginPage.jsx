@@ -1,7 +1,7 @@
 // src/pages/LoginPage.jsx
 import { useState } from 'react';
 import { supabase } from '../utils/supabaseClient';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 export default function LoginPage() {
@@ -9,7 +9,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
-  const navigate = useNavigate();
 
   // Вход через Email (Magic Link)
   const handleEmailLogin = async (e) => {
@@ -188,12 +187,12 @@ export default function LoginPage() {
         )}
 
         <div style={{ textAlign: 'center', marginTop: '20px' }}>
-          <button 
-            onClick={() => navigate('/')} 
-            style={{ background: 'none', border: 'none', color: '#e91e63', cursor: 'pointer', textDecoration: 'underline' }}
+          <Link 
+            to="/" 
+            style={{ color: '#e91e63', cursor: 'pointer', textDecoration: 'underline' }}
           >
             {t('loginPage.backHome')}
-          </button>
+          </Link>
         </div>
       </div>
     </div>
