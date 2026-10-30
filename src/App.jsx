@@ -232,7 +232,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
-          {/* Главная страница теперь доступна всем, а админов/продавцов направляем в их панели */}
           <Route path="/" element={
             (user?.role === 'owner' || user?.role === 'admin') ? (
               <Navigate to="/admin" replace />
@@ -242,8 +241,9 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
               <ShopsPage user={user} />
             )
           } />
+          {/* ✅ Открытый доступ к каталогу для всех */}
           <Route path="/catalog" element={
-            user && !isSellerMode ? <Catalog user={user} /> : <Navigate to="/login" />
+            <Catalog user={user} />
           } />
           <Route path="/shops" element={
             <ShopsPage user={user} />
