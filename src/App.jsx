@@ -148,7 +148,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
     navigate(`/shops/${shop.id}`);
   };
 
-  // ✅ ИСПРАВЛЕННЫЙ ПОДСЧЕТ: Надежный поиск непрочитанных сообщений через orders и messages
   useEffect(() => {
     if (!user) {
       setTotalUnreadCount(0);
@@ -160,7 +159,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         let conversationIds = [];
 
         if (user.isSeller && activeShop) {
-          // 1. Получаем ID покупателей из заказов этого магазина
           const { data: orders } = await supabase
             .from('orders')
             .select('buyer_id')
@@ -170,7 +168,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             conversationIds = orders.map(o => o.buyer_id);
           }
 
-          // 2. Также проверяем таблицу messages напрямую для продавца (на случай диалогов без заказов)
           const { data: directMsgs } = await supabase
             .from('messages')
             .select('conversation_id')
@@ -180,7 +177,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             conversationIds = [...conversationIds, ...directMsgs.map(m => m.conversation_id)];
           }
         } else {
-          // Покупатель: получаем shop_id из заказов
           const { data: orders } = await supabase
             .from('orders')
             .select('shop_id')
@@ -191,7 +187,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           }
         }
 
-        // Убираем дубликаты ID
         conversationIds = [...new Set(conversationIds.filter(Boolean))];
 
         if (conversationIds.length === 0) {
@@ -199,7 +194,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           return;
         }
 
-        // Считаем непрочитанные сообщения в этих беседах
         const { count } = await supabase
           .from('messages')
           .select('*', { count: 'exact', head: true })
@@ -215,29 +209,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
 
     countUnreadMessages();
 
-    // Real-time подписка на новые или измененные сообщения
     const channel = supabase
       .channel('unread-messages-counter')
-      .on('postgres_changes', 
-        { 
-          event: 'INSERT', 
-          schema: 'public', 
-          table: 'messages' 
-        },
-        () => {
-          countUnreadMessages();
-        }
-      )
-      .on('postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'messages'
-        },
-        () => {
-          countUnreadMessages();
-        }
-      )
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => countUnreadMessages())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, () => countUnreadMessages())
       .subscribe();
 
     return () => {
@@ -257,10 +232,9 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
+          {/* Главная страница теперь доступна всем, а админов/продавцов направляем в их панели */}
           <Route path="/" element={
-            !user ? (
-              <Navigate to="/login" replace />
-            ) : (user?.role === 'owner' || user?.role === 'admin') ? (
+            (user?.role === 'owner' || user?.role === 'admin') ? (
               <Navigate to="/admin" replace />
             ) : isSellerMode ? (
               <Navigate to="/manage-shops" replace />
@@ -269,13 +243,13 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             )
           } />
           <Route path="/catalog" element={
-            user && !isSellerMode ? <Catalog user={user} /> : <Navigate to="/" />
+            user && !isSellerMode ? <Catalog user={user} /> : <Navigate to="/login" />
           } />
           <Route path="/shops" element={
-            user && !isSellerMode ? <ShopsPage user={user} /> : <Navigate to="/" />
+            <ShopsPage user={user} />
           } />
           <Route path="/shops/:id" element={
-            user ? <ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <LoginPage />
+            <ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />
           } />
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <LoginPage />
@@ -286,22 +260,22 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             user ? <CreateShopPage user={user} onShopCreated={handleAddShop} /> : <LoginPage />
           } />
           <Route path="/manage-shops" element={
-            user ? <ManageShopsPage user={user} activeShop={activeShop} onShopSelect={handleShopSwitch} /> : <Navigate to="/" />
+            user ? <ManageShopsPage user={user} activeShop={activeShop} onShopSelect={handleShopSwitch} /> : <Navigate to="/login" />
           } />
           <Route path="/edit-shop/:id" element={user ? <EditShopPage user={user} /> : <LoginPage />} />
           <Route path="/create-product/:shopId" element={user ? <AddProductPage user={user} /> : <LoginPage />} />
           <Route path="/edit-product/:id" element={user ? <EditProductPage user={user} /> : <LoginPage />} />
           <Route path="/cart" element={
-            user && !isSellerMode ? <CheckoutPage user={user} /> : <Navigate to="/" />
+            user && !isSellerMode ? <CheckoutPage user={user} /> : <Navigate to="/login" />
           } />
           <Route path="/my-orders" element={
-            user && !isSellerMode ? <MyOrdersPage user={user} /> : <Navigate to="/" />
+            user && !isSellerMode ? <MyOrdersPage user={user} /> : <Navigate to="/login" />
           } />
           <Route path="/order/:id" element={
-            user && !isSellerMode ? <OrderPage user={user} /> : <Navigate to="/" />
+            user && !isSellerMode ? <OrderPage user={user} /> : <Navigate to="/login" />
           } />
           <Route path="/seller-orders" element={
-            user && isSellerMode && activeShop ? <SellerOrdersPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <Navigate to="/" />
+            user && isSellerMode && activeShop ? <SellerOrdersPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <Navigate to="/login" />
           } />
           <Route path="/balance" element={
             user ? <BalancePage user={user} currentRole={isSellerMode ? 'seller' : 'buyer'} currentShopId={activeShop?.id} /> : <LoginPage />
