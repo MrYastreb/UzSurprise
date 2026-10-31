@@ -1,6 +1,6 @@
 // src/contexts/ShopContext.jsx
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { supabase } from '../services/supabase';
+import { supabase } from '../utils/supabaseClient';
 import { useAuth } from './AuthContext';
 
 const ShopContext = createContext();
