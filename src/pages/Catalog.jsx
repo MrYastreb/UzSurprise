@@ -41,34 +41,44 @@ export default function Catalog({ user }) {
     return cat.name_ru;
   };
 
-  // 1. Загрузка справочников (категории и магазины для фильтров)
+  // 1. Загрузка справочников (категории и магазины для фильтров) с защитой тайм-аутом
   useEffect(() => {
+    let mounted = true;
     const fetchReferences = async () => {
       try {
-        const { data: cats } = await supabase
-          .from('categories')
-          .select('*')
-          .order('name_ru');
-        setCategories(cats || []);
-        
-        const { data: shopsData } = await supabase
-          .from('shops')
-          .select('id, name, city')
-          .order('name');
-        setShops(shopsData || []);
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('References timeout')), 3000)
+        );
+
+        const catsPromise = supabase.from('categories').select('*').order('name_ru');
+        const shopsPromise = supabase.from('shops').select('id, name, city').order('name');
+
+        const [catsRes, shopsRes] = await Promise.race([
+          Promise.all([catsPromise, shopsPromise]),
+          timeoutPromise.then(() => [{}, {}])
+        ]);
+
+        if (mounted) {
+          setCategories(catsRes.data || []);
+          setShops(shopsRes.data || []);
+        }
       } catch (err) {
-        console.error('Ошибка загрузки справочников:', err);
+        console.warn('Ошибка или таймаут загрузки справочников:', err);
       }
     };
     fetchReferences();
+    return () => { mounted = false; };
   }, []);
 
-  // 2. Загрузка товаров из базы (теперь доступна и для гостей)
+  // 2. Загрузка товаров из базы с защитой тайм-аутом для мобильных сетей
   useEffect(() => {
+    let mounted = true;
     const fetchProducts = async () => {
       try {
-        setLoading(true);
-        setError(null);
+        if (mounted) {
+          setLoading(true);
+          setError(null);
+        }
 
         let query = supabase
           .from('products')
@@ -84,21 +94,35 @@ export default function Catalog({ user }) {
           query = query.eq('category_id', selectedCategory);
         }
 
-        const { data: productsData, error: productsError } = await query;
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Products timeout')), 3000)
+        );
+
+        const res = await Promise.race([query, timeoutPromise]);
+        const { data: productsData, error: productsError } = res;
+        
         if (productsError) throw productsError;
 
         // Исключаем товары текущего продавца (если пользователь авторизован)
-        const filtered = user ? productsData.filter(p => p.shops.owner_id !== user.id) : productsData;
-        setProducts(filtered);
+        const filtered = user ? (productsData || []).filter(p => p.shops.owner_id !== user.id) : (productsData || []);
+        
+        if (mounted) {
+          setProducts(filtered);
+        }
       } catch (err) {
-        console.error('Ошибка загрузки товаров:', err);
-        setError(`Ошибка: ${err.message}`);
+        console.warn('Ошибка или таймаут загрузки товаров:', err);
+        if (mounted) {
+          setProducts([]);
+        }
       } finally {
-        setLoading(false);
+        if (mounted) {
+          setLoading(false);
+        }
       }
     };
 
     fetchProducts();
+    return () => { mounted = false; };
   }, [selectedCategory, user]);
 
   // 3. ✅ ФИЛЬТРАЦИЯ И СОРТИРОВКА (Оптимизировано через useMemo)
