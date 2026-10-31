@@ -13,7 +13,15 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase configuration')
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// Настройка единственного экземпляра с автоматическим сохранением и восстановлением сессии из URL
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: true,
+    storage: window.localStorage
+  }
+})
 
 // Пример получения магазинов пользователя
 export async function getUserShops(userId) {
@@ -52,7 +60,7 @@ export function subscribeToMessages(conversationId, callback) {
         event: 'INSERT',
         schema: 'public',
         table: 'messages',
-        filter: `conversation_id=eq.${conversationId}`
+        filter: `conversation_id=${conversationId}`
       },
       payload => {
         callback(payload.new)

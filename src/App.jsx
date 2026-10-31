@@ -33,9 +33,10 @@ function App() {
     let mounted = true;
     const init = async () => {
       try {
+        // Увеличен тайм-аут до 10 секунд для стабильной обработки Google OAuth
         const sessionPromise = supabase.auth.getSession();
         const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Auth timeout')), 3000)
+          setTimeout(() => reject(new Error('Auth timeout')), 10000)
         );
 
         const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
@@ -97,6 +98,8 @@ function App() {
         setUser(null);
         setActiveShop(null);
         setIsSellerMode(false);
+      } else if (event === 'SIGNED_IN' && session?.user) {
+        init();
       }
     });
 
@@ -236,7 +239,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
-          {/* Главная всегда ведет в каталог для всех гостей и покупателей */}
           <Route path="/" element={
             (user?.role === 'owner' || user?.role === 'admin') ? (
               <Navigate to="/admin" replace />
@@ -250,7 +252,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
-          {/* Защищенные роуты с проверкой авторизации */}
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <ProtectedRouteNotice />
           } />
@@ -291,7 +292,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
               ? <PlatformBalancePage />
               : <Navigate to="/" />
           } />
-          <Route path="/auth/v1/callback" element={<Navigate to="/" />} />
+          <Route path="/auth/v1/callback" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       <footer className="footer" style={{ textAlign: 'center', padding: '20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
@@ -301,7 +302,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
   );
 }
 
-// Вспомогательный компонент для вывода сообщения и перенаправления на логин
 function ProtectedRouteNotice() {
   useEffect(() => {
     alert("Вы не авторизованы, войдите или зарегистрируйтесь");

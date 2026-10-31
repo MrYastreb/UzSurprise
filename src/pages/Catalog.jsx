@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import ProductCard from '../components/ProductCard';
 
-// Словарь переводов для категорий с точной орфографией (üçün, ş, ç, ğ)
 const CATEGORY_TRANSLATIONS = {
   'Для детей': { uz: 'Bolalar üçün', en: 'For kids' },
   'Подарки': { uz: 'Sovğalar', en: 'Gifts' },
@@ -17,10 +16,9 @@ export default function Catalog({ user }) {
   const [shops, setShops] = useState([]);
   const [categories, setCategories] = useState([]);
   
-  // Фильтры и поиск
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('newest'); // newest, price_asc, price_desc, popularity
+  const [sortBy, setSortBy] = useState('newest');
   const [selectedShop, setSelectedShop] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
   const [minPrice, setMinPrice] = useState('');
@@ -29,7 +27,6 @@ export default function Catalog({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Вспомогательная функция для локализации названия категории (с приоритетом словаря)
   const getCategoryName = (cat) => {
     const currentLang = i18n.language;
     if (currentLang === 'uz') {
@@ -41,13 +38,12 @@ export default function Catalog({ user }) {
     return cat.name_ru;
   };
 
-  // 1. Загрузка справочников (категории и магазины для фильтров) с защитой тайм-аутом
   useEffect(() => {
     let mounted = true;
     const fetchReferences = async () => {
       try {
         const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('References timeout')), 3000)
+          setTimeout(() => reject(new Error('References timeout')), 10000)
         );
 
         const catsPromise = supabase.from('categories').select('*').order('name_ru');
@@ -70,7 +66,6 @@ export default function Catalog({ user }) {
     return () => { mounted = false; };
   }, []);
 
-  // 2. Загрузка товаров из базы с защитой тайм-аутом для мобильных сетей
   useEffect(() => {
     let mounted = true;
     const fetchProducts = async () => {
@@ -95,7 +90,7 @@ export default function Catalog({ user }) {
         }
 
         const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Products timeout')), 3000)
+          setTimeout(() => reject(new Error('Products timeout')), 10000)
         );
 
         const res = await Promise.race([query, timeoutPromise]);
@@ -103,11 +98,9 @@ export default function Catalog({ user }) {
         
         if (productsError) throw productsError;
 
-        // Исключаем товары текущего продавца (если пользователь авторизован)
-        const filtered = user ? (productsData || []).filter(p => p.shops.owner_id !== user.id) : (productsData || []);
-        
+        // Показываем все товары без исключением собственных товаров продавца
         if (mounted) {
-          setProducts(filtered);
+          setProducts(productsData || []);
         }
       } catch (err) {
         console.warn('Ошибка или таймаут загрузки товаров:', err);
@@ -123,13 +116,11 @@ export default function Catalog({ user }) {
 
     fetchProducts();
     return () => { mounted = false; };
-  }, [selectedCategory, user]);
+  }, [selectedCategory]);
 
-  // 3. ✅ ФИЛЬТРАЦИЯ И СОРТИРОВКА (Оптимизировано через useMemo)
   const filteredAndSortedProducts = useMemo(() => {
     let result = [...products];
 
-    // Поиск
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       result = result.filter(p =>
@@ -139,17 +130,14 @@ export default function Catalog({ user }) {
       );
     }
 
-    // Фильтр по магазину
     if (selectedShop) {
       result = result.filter(p => p.shops.id === selectedShop);
     }
 
-    // Фильтр по городу
     if (selectedCity) {
       result = result.filter(p => p.shops.city?.toLowerCase() === selectedCity.toLowerCase());
     }
 
-    // Фильтр по цене
     if (minPrice && !isNaN(parseFloat(minPrice))) {
       result = result.filter(p => p.price >= parseFloat(minPrice));
     }
@@ -157,29 +145,24 @@ export default function Catalog({ user }) {
       result = result.filter(p => p.price <= parseFloat(maxPrice));
     }
 
-    // Сортировка
     if (sortBy === 'price_asc') {
       result.sort((a, b) => a.price - b.price);
     } else if (sortBy === 'price_desc') {
       result.sort((a, b) => b.price - a.price);
     } else if (sortBy === 'popularity') {
-      // 🔥 Сортировка по количеству продаж
       result.sort((a, b) => (b.sales_count || 0) - (a.sales_count || 0));
     } else {
-      // По умолчанию: новые
       result.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     }
 
     return result;
   }, [products, searchQuery, selectedShop, selectedCity, minPrice, maxPrice, sortBy]);
 
-  // Уникальные города для фильтра
   const uniqueCities = useMemo(() => {
     const cities = new Set(shops.map(shop => shop.city).filter(Boolean));
     return Array.from(cities).sort();
   }, [shops]);
 
-  // Сброс фильтров
   const resetFilters = () => {
     setSearchQuery('');
     setSelectedShop('');
@@ -210,7 +193,6 @@ export default function Catalog({ user }) {
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
       <h1 style={{ fontSize: '2rem', marginBottom: '20px', color: '#333', textAlign: 'center' }}>{t('catalog.title')}</h1>
 
-      {/* 🔍 ПОИСК И СОРТИРОВКА */}
       <div style={{ display: 'flex', gap: '15px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <input
           type="text"
@@ -231,7 +213,6 @@ export default function Catalog({ user }) {
         </select>
       </div>
 
-      {/* 🔧 РАСШИРЕННЫЕ ФИЛЬТРЫ */}
       <div style={{ backgroundColor: '#f9f9f9', padding: '20px', borderRadius: '12px', marginBottom: '20px', border: '1px solid #eee' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
           <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#333' }}>{t('catalog.filters')}</h3>
@@ -263,7 +244,6 @@ export default function Catalog({ user }) {
         </div>
       </div>
 
-      {/* 📂 КАТЕГОРИИ */}
       <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', padding: '10px 0 20px', marginBottom: '20px', borderBottom: '1px solid #eee' }}>
         <button onClick={() => setSelectedCategory(null)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === null ? '2px solid #e91e63' : '1px solid #ddd', background: selectedCategory === null ? '#fce4ec' : '#fff', color: selectedCategory === null ? '#e91e63' : '#333', fontWeight: selectedCategory === null ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>{t('catalog.allCategories')}</button>
         {categories.map(cat => (
@@ -273,12 +253,10 @@ export default function Catalog({ user }) {
         ))}
       </div>
 
-      {/* 📊 СЧЁТЧИК РЕЗУЛЬТАТОВ */}
       <div style={{ marginBottom: '20px', padding: '10px 15px', backgroundColor: '#e3f2fd', borderRadius: '8px', color: '#1976d2', fontWeight: '500' }}>
         {t('catalog.foundCount')} <strong>{filteredAndSortedProducts.length}</strong>
       </div>
 
-      {/* 📦 СЕТКА ТОВАРОВ */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
         {filteredAndSortedProducts.length > 0 ? (
           filteredAndSortedProducts.map(product => <ProductCard key={product.id} product={product} user={user} />)
