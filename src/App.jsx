@@ -36,6 +36,7 @@ function App() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!mounted) return;
+
         if (session?.user) {
           const { data: userData } = await supabase
             .from('users')
@@ -55,21 +56,15 @@ function App() {
               .from('shop_wallets')
               .select('*')
               .eq('shop_id', shop.id)
-              .single();
-            if (walletError && walletError.code === 'PGRST116') {
-              const { data: newWallet } = await supabase
-                .from('shop_wallets')
-                .insert({ shop_id: shop.id, balance: 0 })
-                .select()
-                .single();
-              shopsWithWallets.push({ ...shop, wallet: newWallet });
-            } else if (walletError) {
-              console.error("Ошибка чтения кошелька: ", walletError);
-              shopsWithWallets.push({ ...shop, wallet: null });
-            } else {
+              .maybeSingle();
+
+            if (!walletError && wallet) {
               shopsWithWallets.push({ ...shop, wallet });
+            } else {
+              shopsWithWallets.push({ ...shop, wallet: null });
             }
           }
+
           if (mounted) {
             setUser({
               ...(userData || { id: session.user.id }),
@@ -79,6 +74,8 @@ function App() {
             });
             if (shopsWithWallets[0]) setActiveShop(shopsWithWallets[0]);
           }
+        } else {
+          if (mounted) setUser(null);
         }
       } catch (error) {
         console.error('Ошибка инициализации:', error);
@@ -86,14 +83,18 @@ function App() {
         if (mounted) setLoading(false);
       }
     };
+
     init();
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT' && mounted) {
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !session) {
         setUser(null);
         setActiveShop(null);
         setIsSellerMode(false);
       }
     });
+
     return () => {
       mounted = false;
       subscription?.unsubscribe();
