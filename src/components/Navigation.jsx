@@ -42,16 +42,20 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
   const handleLogout = async () => {
     try {
       setLogoutError(null);
-      const { error } = await supabase.auth.signOut({ scope: 'local' });
-      if (error && !error.message.toLowerCase().includes('session')) {
-        console.error('Supabase sign out error:', error);
-        setLogoutError(`Ошибка выхода: ${error.message}`);
-        return;
-      }
-      navigate('/login', { replace: true });
+      await supabase.auth.signOut({ scope: 'global' });
+      
+      // Очищаем локальные ключи хранилища
+      Object.keys(localStorage).forEach((key) => {
+        if (key.includes('supabase.auth.token') || key.includes('sb-')) {
+          localStorage.removeItem(key);
+        }
+      });
+
+      // Жесткий сброс для мобильных браузеров, чтобы избежать кэширования сессии
+      window.location.href = '/login';
     } catch (err) {
       console.error('Unexpected error during logout:', err);
-      navigate('/login', { replace: true });
+      window.location.href = '/login';
     }
   };
 
@@ -190,7 +194,7 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
             >
               {isSellerMode ? t('nav.myShops') : t('nav.shops')}
             </Link>
-            {/* ✅ ИКОНКА БАЛАНСА (понятна на всех языках) */}
+            {/* ✅ ИКОНКА БАЛАНСА */}
             <Link to="/balance" 
               style={{
                 flex: 1,
@@ -205,7 +209,7 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
               }}>
               💰
             </Link>
-            {/* ✅ КНОПКА ВЫХОДА — ТЕКСТ (переводится на 3 языка) */}
+            {/* ✅ КНОПКА ВЫХОДА */}
             <button onClick={handleLogout} 
               style={{
                 flex: 1,
@@ -693,17 +697,14 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
             </div>
           )}
 
-          {/* ✅ Переключатель языков для десктопа */}
           <LanguageSwitcher />
 
           {user && (
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginLeft: '10px' }}>
-              {/* ✅ ИКОНКА БАЛАНСА (понятна на всех языках) */}
               <Link to="/balance" 
                 style={{ textDecoration: 'none', fontSize: '1.8rem', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '5px', borderRadius: '50%', backgroundColor: '#fff3e0', width: '45px', height: '45px', flexShrink: 0 }}>
                 💰
               </Link>
-              {/* ✅ КНОПКА ВЫХОДА — ТЕКСТ (переводится на 3 языка) */}
               <button onClick={handleLogout} style={{ backgroundColor: '#e91e63', color: '#fff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '600', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 {t('nav.logout')}
               </button>

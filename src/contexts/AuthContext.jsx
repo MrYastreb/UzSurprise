@@ -81,17 +81,21 @@ export function AuthProvider({ children }) {
     };
   }, [fetchUserRole]);
 
-  // Функция выхода
+  // Функция выхода с полной очисткой хранилища для мобильных устройств
   const logout = async () => {
     try {
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        console.error('Error signing out:', error);
-      }
-      setUser(null);
-      setUserRole(null);
+      await supabase.auth.signOut({ scope: 'global' });
     } catch (error) {
       console.error('Error in logout:', error);
+    } finally {
+      setUser(null);
+      setUserRole(null);
+      // Принудительно очищаем все ключи Supabase из localStorage на мобильных
+      Object.keys(localStorage).forEach((key) => {
+        if (key.includes('supabase.auth.token') || key.includes('sb-')) {
+          localStorage.removeItem(key);
+        }
+      });
     }
   };
 
