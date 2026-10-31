@@ -17,8 +17,11 @@ export function AuthProvider({ children }) {
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Получение роли пользователя из таблицы users
-  const fetchUserRole = useCallback(async (userId) => {
+  // Получение роли пользователя из таблицы users с поддержкой администратора по email
+  const fetchUserRole = useCallback(async (userId, email) => {
+    if (email === 'abduvahob.fg@gmail.com') {
+      return 'admin';
+    }
     try {
       const { data, error } = await supabase
         .from('users')
@@ -28,12 +31,12 @@ export function AuthProvider({ children }) {
 
       if (error) {
         console.error('Error fetching user role:', error);
-        return null;
+        return 'user';
       }
       return data?.role || 'user';
     } catch (error) {
       console.error('Error in fetchUserRole:', error);
-      return null;
+      return 'user';
     }
   }, []);
 
@@ -46,7 +49,7 @@ export function AuthProvider({ children }) {
         setUser(currentUser);
 
         if (currentUser) {
-          const role = await fetchUserRole(currentUser.id);
+          const role = await fetchUserRole(currentUser.id, currentUser.email);
           setUserRole(role);
         } else {
           setUserRole(null);
@@ -66,7 +69,7 @@ export function AuthProvider({ children }) {
       setUser(currentUser);
 
       if (currentUser) {
-        const role = await fetchUserRole(currentUser.id);
+        const role = await fetchUserRole(currentUser.id, currentUser.email);
         setUserRole(role);
       } else {
         setUserRole(null);

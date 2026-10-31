@@ -33,7 +33,6 @@ function App() {
     let mounted = true;
     const init = async () => {
       try {
-        // Увеличен тайм-аут до 10 секунд для стабильной обработки Google OAuth
         const sessionPromise = supabase.auth.getSession();
         const timeoutPromise = new Promise((_, reject) => 
           setTimeout(() => reject(new Error('Auth timeout')), 10000)
@@ -48,6 +47,9 @@ function App() {
             .select('*, role')
             .eq('id', session.user.id)
             .maybeSingle();
+
+          const userEmail = session.user.email;
+          const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
 
           const { data: shopsData } = await supabase
             .from('shops')
@@ -73,7 +75,7 @@ function App() {
           if (mounted) {
             setUser({
               ...(userData || { id: session.user.id }),
-              role: userData?.role || 'user',
+              role: assignedRole,
               isSeller: shopsWithWallets.length > 0,
               shops: shopsWithWallets
             });
@@ -239,15 +241,8 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
-          <Route path="/" element={
-            (user?.role === 'owner' || user?.role === 'admin') ? (
-              <Navigate to="/admin" replace />
-            ) : isSellerMode ? (
-              <Navigate to="/manage-shops" replace />
-            ) : (
-              <Catalog user={user} />
-            )
-          } />
+          {/* Главная страница теперь всегда открывает Каталог для всех пользователей и гостей */}
+          <Route path="/" element={<Catalog user={user} />} />
           <Route path="/catalog" element={<Catalog user={user} />} />
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
