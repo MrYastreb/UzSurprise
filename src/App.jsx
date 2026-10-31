@@ -34,7 +34,13 @@ function App() {
     let mounted = true;
     const init = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        // Защита от зависания на мобильных устройствах: тайм-аут 3 секунды
+        const sessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Auth timeout')), 3000)
+        );
+
+        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
         if (!mounted) return;
 
         if (session?.user) {
@@ -78,7 +84,8 @@ function App() {
           if (mounted) setUser(null);
         }
       } catch (error) {
-        console.error('Ошибка инициализации:', error);
+        console.warn('Пропуск сессии по тайм-ауту или ошибке:', error.message);
+        if (mounted) setUser(null);
       } finally {
         if (mounted) setLoading(false);
       }
