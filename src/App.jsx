@@ -240,16 +240,17 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
+          {/* ✅ Главная страница теперь всегда открывает каталог товаров для всех */}
           <Route path="/" element={
             (user?.role === 'owner' || user?.role === 'admin') ? (
               <Navigate to="/admin" replace />
             ) : isSellerMode ? (
               <Navigate to="/manage-shops" replace />
             ) : (
-              <ShopsPage user={user} />
+              <Catalog user={user} />
             )
           } />
-          {/* ✅ Открытый доступ к каталогу для всех */}
+          {/* Открытый доступ к каталогу */}
           <Route path="/catalog" element={
             <Catalog user={user} />
           } />
