@@ -11,48 +11,49 @@ export default function ShopsPage({ user }) {
   const navigate = useNavigate();
 
   useEffect(() => {
+    let mounted = true;
+
     const loadShops = async () => {
       try {
         setLoading(true);
-        
-        // Загружаем ВСЕ магазины
-        let query = supabase
+
+        // Тайм-аут 3 секунды для защиты от зависания мобильной сети
+        const fetchPromise = supabase
           .from('shops')
-          .select(`
-            id,
-            name,
-            description,
-            address,
-            phone,
-            image_url,
-            owner_id,
-            created_at,
-            users (
-              email
-            )
-          `)
+          .select('id, name, description, address, phone, image_url, owner_id, created_at')
           .order('created_at', { ascending: false });
 
-        // ✅ Фильтруем магазины текущего пользователя
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Shops load timeout')), 3000)
+        );
+
+        let query = await Promise.race([fetchPromise, timeoutPromise]);
+        let { data, error } = query;
+
+        if (error) throw error;
+
+        // Фильтруем магазины текущего пользователя, если он авторизован
+        let filteredData = data || [];
         if (user?.id) {
-          query = query.neq('owner_id', user.id);
+          filteredData = filteredData.filter(shop => shop.owner_id !== user.id);
         }
 
-        const { data, error } = await query;
-
-        if (error) {
-          throw error;
+        if (mounted) {
+          setShops(filteredData);
         }
-        
-        setShops(data || []);
       } catch (err) {
         console.error('Ошибка загрузки магазинов:', err);
+        if (mounted) setShops([]);
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     };
 
     loadShops();
+
+    return () => {
+      mounted = false;
+    };
   }, [user]);
 
   if (loading) {
@@ -224,7 +225,7 @@ export default function ShopsPage({ user }) {
                   borderTop: '1px solid #f0f0f0'
                 }}>
                   <span style={{ fontSize: '0.85rem', color: '#999' }}>
-                    {shop.users?.email?.split('@')[0] || t('shopsPage.seller')}
+                    {t('shopsPage.seller')}
                   </span>
                   <span style={{ 
                     color: '#e91e63',
