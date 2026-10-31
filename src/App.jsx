@@ -42,13 +42,14 @@ function App() {
         if (!mounted) return;
 
         if (session?.user) {
+          const userEmail = session.user.email;
           const { data: userData } = await supabase
             .from('users')
             .select('*, role')
             .eq('id', session.user.id)
             .maybeSingle();
 
-          const userEmail = session.user.email;
+          // Принудительно ставим роль admin для вашего email
           const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
 
           const { data: shopsData } = await supabase
@@ -75,6 +76,7 @@ function App() {
           if (mounted) {
             setUser({
               ...(userData || { id: session.user.id }),
+              email: userEmail,
               role: assignedRole,
               isSeller: shopsWithWallets.length > 0,
               shops: shopsWithWallets
@@ -156,6 +158,8 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
     handleToggleShop(shop);
     navigate(`/shops/${shop.id}`);
   };
+
+  const isAdminUser = user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com' || user?.role === 'owner';
 
   useEffect(() => {
     if (!user) {
@@ -241,7 +245,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
-          {/* Главная страница теперь всегда открывает Каталог для всех пользователей и гостей */}
           <Route path="/" element={<Catalog user={user} />} />
           <Route path="/catalog" element={<Catalog user={user} />} />
           <Route path="/shops" element={<ShopsPage user={user} />} />
@@ -278,12 +281,12 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             user ? <BalancePage user={user} currentRole={isSellerMode ? 'seller' : 'buyer'} currentShopId={activeShop?.id} /> : <ProtectedRouteNotice />
           } />
           <Route path="/admin" element={
-            (user?.role === 'owner' || user?.role === 'admin')
+            isAdminUser
               ? <AdminPanel user={user} />
               : <Navigate to="/" />
           } />
           <Route path="/platform-balance" element={
-            (user?.role === 'owner' || user?.role === 'admin')
+            isAdminUser
               ? <PlatformBalancePage />
               : <Navigate to="/" />
           } />

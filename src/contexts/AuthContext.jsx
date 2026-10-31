@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Получение роли пользователя из таблицы users с поддержкой администратора по email
+  // Получение роли с железным приоритетом для админа по email
   const fetchUserRole = useCallback(async (userId, email) => {
     if (email === 'abduvahob.fg@gmail.com') {
       return 'admin';
@@ -81,13 +81,11 @@ export function AuthProvider({ children }) {
     };
   }, [fetchUserRole]);
 
-  // Функция выхода с мгновенной очисткой и сбросом состояния
+  // Функция выхода с мгновенной очисткой
   const logout = async () => {
-    // 1. Сразу сбрасываем стейт в памяти, чтобы интерфейс мгновенно отреагировал
     setUser(null);
     setUserRole(null);
 
-    // 2. Вычищаем все следы сессии из localStorage мобильного браузера
     try {
       Object.keys(localStorage).forEach((key) => {
         if (key.includes('supabase') || key.includes('sb-') || key.includes('auth')) {
@@ -100,7 +98,6 @@ export function AuthProvider({ children }) {
       console.error('Error clearing storage:', e);
     }
 
-    // 3. Завершаем сессию на сервере Supabase в фоне
     try {
       await supabase.auth.signOut({ scope: 'global' });
     } catch (error) {
@@ -109,13 +106,13 @@ export function AuthProvider({ children }) {
   };
 
   // Функции проверки прав
-  const isAdmin = userRole === 'admin';
+  const isAdmin = userRole === 'admin' || user?.email === 'abduvahob.fg@gmail.com';
   const isOwner = userRole === 'owner';
   const isSeller = userRole === 'seller';
   const isAdminOrOwner = isAdmin || isOwner;
 
   const value = {
-    user,
+    user: user ? { ...user, role: user.email === 'abduvahob.fg@gmail.com' ? 'admin' : userRole } : null,
     userRole,
     loading,
     logout,
