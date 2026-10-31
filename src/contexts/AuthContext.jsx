@@ -81,21 +81,30 @@ export function AuthProvider({ children }) {
     };
   }, [fetchUserRole]);
 
-  // Функция выхода с полной очисткой хранилища для мобильных устройств
+  // Функция выхода с мгновенной очисткой и сбросом состояния
   const logout = async () => {
+    // 1. Сразу сбрасываем стейт в памяти, чтобы интерфейс мгновенно отреагировал
+    setUser(null);
+    setUserRole(null);
+
+    // 2. Вычищаем все следы сессии из localStorage мобильного браузера
     try {
-      await supabase.auth.signOut({ scope: 'global' });
-    } catch (error) {
-      console.error('Error in logout:', error);
-    } finally {
-      setUser(null);
-      setUserRole(null);
-      // Принудительно очищаем все ключи Supabase из localStorage на мобильных
       Object.keys(localStorage).forEach((key) => {
-        if (key.includes('supabase.auth.token') || key.includes('sb-')) {
+        if (key.includes('supabase') || key.includes('sb-') || key.includes('auth')) {
           localStorage.removeItem(key);
         }
       });
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch (e) {
+      console.error('Error clearing storage:', e);
+    }
+
+    // 3. Завершаем сессию на сервере Supabase в фоне
+    try {
+      await supabase.auth.signOut({ scope: 'global' });
+    } catch (error) {
+      console.error('Error in server sign out:', error);
     }
   };
 

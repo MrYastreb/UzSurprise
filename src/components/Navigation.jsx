@@ -2,11 +2,12 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { useAuth } from '../contexts/AuthContext';
 import LanguageSwitcher from './LanguageSwitcher';
 
-export default function Navigation({ user, activeShop, onToggleShop, isSellerMode, setIsSellerMode, unreadMessagesCount = 0 }) {
+export default function Navigation({ activeShop, onToggleShop, isSellerMode, setIsSellerMode, unreadMessagesCount = 0 }) {
   const { t } = useTranslation();
+  const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [showShopSelector, setShowShopSelector] = useState(false);
@@ -42,20 +43,12 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
   const handleLogout = async () => {
     try {
       setLogoutError(null);
-      await supabase.auth.signOut({ scope: 'global' });
-      
-      // Очищаем локальные ключи хранилища
-      Object.keys(localStorage).forEach((key) => {
-        if (key.includes('supabase.auth.token') || key.includes('sb-')) {
-          localStorage.removeItem(key);
-        }
-      });
-
-      // Жесткий сброс для мобильных браузеров, чтобы избежать кэширования сессии
-      window.location.href = '/login';
+      await logout(); // Вызываем очистку из AuthContext
     } catch (err) {
       console.error('Unexpected error during logout:', err);
-      window.location.href = '/login';
+    } finally {
+      // Принудительно перезагружаем страницу и открываем чистый экран входа
+      window.location.replace('/login');
     }
   };
 
@@ -170,7 +163,7 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
             <LanguageSwitcher />
           </div>
 
-          {/* ✅ СТРОКА 5: Магазины / Кошелек / Выход */}
+          {/* ✅ СТРОКА 5: Магазины / Кошелек / Выход (или Вход если гость) */}
           <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
             <Link 
               to={isSellerMode ? "/manage-shops" : "/shops"}
@@ -194,43 +187,66 @@ export default function Navigation({ user, activeShop, onToggleShop, isSellerMod
             >
               {isSellerMode ? t('nav.myShops') : t('nav.shops')}
             </Link>
-            {/* ✅ ИКОНКА БАЛАНСА */}
-            <Link to="/balance" 
-              style={{
-                flex: 1,
-                textDecoration: 'none',
-                backgroundColor: '#fff3e0',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.5rem',
-                minHeight: '44px'
-              }}>
-              💰
-            </Link>
-            {/* ✅ КНОПКА ВЫХОДА */}
-            <button onClick={handleLogout} 
-              style={{
-                flex: 1,
-                backgroundColor: '#e91e63',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                fontSize: '0.85rem',
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minHeight: '44px',
-                padding: '12px 8px'
-              }}>
-              {t('nav.logout')}
-            </button>
+            
+            {user ? (
+              <>
+                <Link to="/balance" 
+                  style={{
+                    flex: 1,
+                    textDecoration: 'none',
+                    backgroundColor: '#fff3e0',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.5rem',
+                    minHeight: '44px'
+                  }}>
+                  💰
+                </Link>
+                <button onClick={handleLogout} 
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#e91e63',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minHeight: '44px',
+                    padding: '12px 8px'
+                  }}>
+                  {t('nav.logout')}
+                </button>
+              </>
+            ) : (
+              <Link to="/login" 
+                style={{
+                  flex: 2,
+                  backgroundColor: '#e91e63',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.85rem',
+                  fontWeight: '600',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textDecoration: 'none',
+                  minHeight: '44px',
+                  padding: '12px 8px'
+                }}>
+                {t('nav.login')}
+              </Link>
+            )}
           </div>
 
-          {/* ✅ СТРОКА 6: Навигация */}
+          {/* ✅ СТРОКА 6: Навигация каталога */}
           {!isAdminPage && (
             <div style={{ display: 'flex', gap: '8px' }}>
               {!isSellerMode ? (
