@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import Navigation from './components/Navigation';
-import HomePage from './pages/HomePage';
 import ShopPage from './pages/ShopPage';
 import ShopsPage from './pages/ShopsPage';
 import ChatPage from './pages/ChatPage';
@@ -34,7 +33,6 @@ function App() {
     let mounted = true;
     const init = async () => {
       try {
-        // Защита от зависания на мобильных устройствах: тайм-аут 3 секунды
         const sessionPromise = supabase.auth.getSession();
         const timeoutPromise = new Promise((_, reject) => 
           setTimeout(() => reject(new Error('Auth timeout')), 3000)
@@ -147,8 +145,6 @@ function App() {
 
 function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleToggleShop, handleAddShop }) {
   const navigate = useNavigate();
-  
-  // Состояние для счетчика непрочитанных сообщений
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
 
   const handleShopSwitch = (shop) => {
@@ -240,7 +236,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       />
       <main className="content">
         <Routes>
-          {/* ✅ Главная страница теперь всегда открывает каталог товаров для всех */}
+          {/* Главная всегда ведет в каталог для всех гостей и покупателей */}
           <Route path="/" element={
             (user?.role === 'owner' || user?.role === 'admin') ? (
               <Navigate to="/admin" replace />
@@ -250,44 +246,40 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
               <Catalog user={user} />
             )
           } />
-          {/* Открытый доступ к каталогу */}
-          <Route path="/catalog" element={
-            <Catalog user={user} />
-          } />
-          <Route path="/shops" element={
-            <ShopsPage user={user} />
-          } />
-          <Route path="/shops/:id" element={
-            <ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />
-          } />
+          <Route path="/catalog" element={<Catalog user={user} />} />
+          <Route path="/shops" element={<ShopsPage user={user} />} />
+          <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
+          
+          {/* Защищенные роуты с проверкой авторизации */}
           <Route path="/chat/:conversationId?" element={
-            user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <LoginPage />
+            user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <ProtectedRouteNotice />
           } />
           <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/create-shop" element={
-            user ? <CreateShopPage user={user} onShopCreated={handleAddShop} /> : <LoginPage />
+            user ? <CreateShopPage user={user} onShopCreated={handleAddShop} /> : <ProtectedRouteNotice />
           } />
           <Route path="/manage-shops" element={
-            user ? <ManageShopsPage user={user} activeShop={activeShop} onShopSelect={handleShopSwitch} /> : <Navigate to="/login" />
+            user ? <ManageShopsPage user={user} activeShop={activeShop} onShopSelect={handleShopSwitch} /> : <ProtectedRouteNotice />
           } />
-          <Route path="/edit-shop/:id" element={user ? <EditShopPage user={user} /> : <LoginPage />} />
-          <Route path="/create-product/:shopId" element={user ? <AddProductPage user={user} /> : <LoginPage />} />
-          <Route path="/edit-product/:id" element={user ? <EditProductPage user={user} /> : <LoginPage />} />
+          <Route path="/edit-shop/:id" element={user ? <EditShopPage user={user} /> : <ProtectedRouteNotice />} />
+          <Route path="/create-product/:shopId" element={user ? <AddProductPage user={user} /> : <ProtectedRouteNotice />} />
+          <Route path="/edit-product/:id" element={user ? <EditProductPage user={user} /> : <ProtectedRouteNotice />} />
+          
           <Route path="/cart" element={
-            user && !isSellerMode ? <CheckoutPage user={user} /> : <Navigate to="/login" />
+            user && !isSellerMode ? <CheckoutPage user={user} /> : <ProtectedRouteNotice />
           } />
           <Route path="/my-orders" element={
-            user && !isSellerMode ? <MyOrdersPage user={user} /> : <Navigate to="/login" />
+            user && !isSellerMode ? <MyOrdersPage user={user} /> : <ProtectedRouteNotice />
           } />
           <Route path="/order/:id" element={
-            user && !isSellerMode ? <OrderPage user={user} /> : <Navigate to="/login" />
+            user && !isSellerMode ? <OrderPage user={user} /> : <ProtectedRouteNotice />
           } />
           <Route path="/seller-orders" element={
-            user && isSellerMode && activeShop ? <SellerOrdersPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <Navigate to="/login" />
+            user && isSellerMode && activeShop ? <SellerOrdersPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <ProtectedRouteNotice />
           } />
           <Route path="/balance" element={
-            user ? <BalancePage user={user} currentRole={isSellerMode ? 'seller' : 'buyer'} currentShopId={activeShop?.id} /> : <LoginPage />
+            user ? <BalancePage user={user} currentRole={isSellerMode ? 'seller' : 'buyer'} currentShopId={activeShop?.id} /> : <ProtectedRouteNotice />
           } />
           <Route path="/admin" element={
             (user?.role === 'owner' || user?.role === 'admin')
@@ -307,6 +299,14 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       </footer>
     </div>
   );
+}
+
+// Вспомогательный компонент для вывода сообщения и перенаправления на логин
+function ProtectedRouteNotice() {
+  useEffect(() => {
+    alert("Вы не авторизованы, войдите или зарегистрируйтесь");
+  }, []);
+  return <Navigate to="/login" replace />;
 }
 
 export default App;
