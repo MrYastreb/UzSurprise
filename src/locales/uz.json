@@ -33,7 +33,7 @@
     "noMessages": "Xabarlar yöq. Birinçi bölib yozing!",
     "newNotification": "Yangi xabar",
     "photo": "📷 Foto",
-    "notificationsDisabled": "⚠️ Bildirişlar öçirilgan. Ovozli signallar üçün ularni brauzer sozlamalarida yöqing."
+    "notificationsDisabled": "⚠️ Bildirişlar öçirilgan. Ovozli signallar uçun ularni brauzer sozlamalarida yöqing."
   },
   "catalog": {
     "title": "Mahsulotlar katalogi",
@@ -50,7 +50,7 @@
     "shop": "Dökon",
     "allShops": "Barça dökonlar",
     "priceFrom": "Narxi ...dan",
-    "priceTo": "Narxi ...gacha",
+    "priceTo": "Narxi ...gaça",
     "min": "Min.",
     "max": "Maks.",
     "allCategories": "Barça kategoriyalar",
@@ -68,11 +68,11 @@
     "chat": "💬 Çat",
     "sellerMode": "Sotuvçi rejimidasiz",
     "owner": "Siz uşbu dökonning egasisiz",
-    "loginToOrder": "Buyurtma beriş üçün \"kiriş\"ni bosing",
-    "addedToCart": "\"{{name}}\" mahsuloti savatga qo'şildi!",
-    "cartError": "Savatga qo'şişda xatolik: ",
+    "loginToOrder": "Buyurtma beriş uçun \"kiriş\"ni bosing",
+    "addedToCart": "\"{{name}}\" mahsuloti savatga qöşildi!",
+    "cartError": "Savatga qöşişda xatolik: ",
     "fillReceiver": "Iltimos, oluvçining ismi va telefon raqamini töldiring",
-    "orderSuccess": "✅ Buyurtma muvaffaqiyatli berildi!\n\n🛍️ Mahsulot: {{name}}\n💰 Summa: {{price}} balansingizdan yechildi.\n💰 Yangi balans: {{balance}} UZS\n\nOluvçi: {{receiver}}\nTelefon: {{phone}}",
+    "orderSuccess": "✅ Buyurtma muvaffaqiyatli berildi!\n\n🛍️ Mahsulot: {{name}}\n💰 Summa: {{price}} balansingizdan yeçildi.\n💰 Yangi balans: {{balance}} UZS\n\nOluvçi: {{receiver}}\nTelefon: {{phone}}",
     "orderError": "Xatolik: ",
     "orderPlaceError": "Buyurtma berişda xatolik: ",
     "receiverTitle": "📍 Oluvçi ma'lumotlari",
@@ -88,14 +88,14 @@
     "cityOther": "Boşqa",
     "deliveryAddress": "Yetkaziş manzili",
     "addressPlaceholder": "Köça, uy, xonadon",
-    "comment": "Buyurtma üçün izoh",
+    "comment": "Buyurtma uçun izoh",
     "commentPlaceholder": "Qöşimça ma'lumot",
     "cancel": "Bekor qiliş",
     "confirmOrder": "Buyurtmani tasdiqlaş",
     "processing": "Rasmiylaştirilmoqda..."
   },
   "checkout": {
-    "title": "🎁 Sürprizni rasmiylaştirış",
+    "title": "🎁 Surprizni rasmiylaştirış",
     "subtitle": "Oluvçining ma'lumotlarini körsating — sovğangizni yetkazib beramiz!",
     "emptyTitle": "Savatingiz böş",
     "emptySubtitle": "Katalogdan mahsulotlar qöşing",
@@ -116,20 +116,20 @@
     "addressPlaceholder": "Manzilni kiritişni boşlang",
     "coordinates": "✅ Koordinatalar:",
     "deliveryDate": "Yetkaziş sanasi",
-    "giftMessage": "💌 Buyurtma üçün izoh (ixtiyoriy)",
+    "giftMessage": "💌 Buyurtma uçun izoh (ixtiyoriy)",
     "giftPlaceholder": "Masalan: Tavallud ayyomingiz muborak bölsin!",
     "total": "Jami: {{total}} UZS",
-    "submitOrder": "🎁 Sürprizni rasmiylaştirış",
+    "submitOrder": "🎁 Surprizni rasmiylaştirış",
     "processing": "Rasmiylaştirilmoqda...",
     "back": "Orqaga",
     "errEmptyCart": "Savat böş",
-    "errSingleItem": "Faqat bitta mahsulot üçün buyurtma beriş mumkin",
+    "errSingleItem": "Faqat bitta mahsulot uçun buyurtma beriş mumkin",
     "errName": "Iltimos, oluvçining ismini körsating",
     "errPhone": "Iltimos, oluvçining telefon raqamini körsating",
     "errCity": "Iltimos, yetkaziş şahrini tanlang",
     "errAddress": "Iltimos, yetkaziş manzilini körsating",
     "errBalance": "Mablağ yetarli emas. Kerak: {{total}} UZS, mavjud: {{balance}} UZS",
-    "successAlert": "✅ Buyurtma rasmiylaştirildi!\n\n💰 {{total}} UZS balansingizdan yechildi.\n💰 Yangi balans: {{balance}} UZS\n\nSotuvçi xabardor qilinadi."
+    "successAlert": "✅ Buyurtma rasmiylaştirildi!\n\n💰 {{total}} UZS balansingizdan yeçildi.\n💰 Yangi balans: {{balance}} UZS\n\nSotuvçi xabardor qilinadi."
   },
   "myOrdersPage": {
     "loading": "Buyurtmalar yuklanmoqda...",
@@ -141,7 +141,7 @@
     "orderNum": "Buyurtma № ",
     "shop": "Dökon: ",
     "deliveryPhoto": "✅ Yetkazib beriş fotosurati:",
-    "photoHint": "Kattalaştirış uchun rasmga bosing",
+    "photoHint": "Kattalaştirış uçun rasmga bosing",
     "cancelReason": "Bekor qiliş sababi: ",
     "amount": "Summa: ",
     "cancelBtn": "❌ Bekor qiliş",
@@ -158,14 +158,16 @@
     "cancelSuccess": "✅ Buyurtma bekor qilindi. Qaytarildi: {{amount}} UZS",
     "cancelError": "Bekor qilişda xatolik: {{error}}",
     "pcs": "dona",
-    "cannotCancel": "Bu buyurtma allaqachon bekor qilingan yoki bekor qilib bo'lmaydi."
+    "cannotCancel": "Bu buyurtma allaqaçon bekor qilingan yoki bekor qilib bölmaydi."
   },
   "shopsPage": {
     "title": "Barça dökonlar",
     "address": "Manzil:",
     "goToShop": "Ötiş →",
-    "emptyTitle": "Dökonlar hali qo'shilmagan",
-    "emptySubtitleGuest": "O'z do'koningizni yaratish uchun tizimga kiring"
+    "emptyTitle": "Dökonlar hali qöşilmagan",
+    "emptySubtitleGuest": "Öz dökoningizni yaratiş uçun tizimga kiring",
+    "addressLabel": "Manzil:",
+    "seller": "Sotuvçi:"
   },
   "myShopsPage": {
     "title": "Mening dökonlarim",
@@ -177,7 +179,7 @@
     "maxShopsText": "Maksimum {{max}}ta dökon",
     "createShopBtn": "+ Dökon yaratiş",
     "emptyTitle": "Sizda hali dökonlar yöq",
-    "emptySubtitle": "Sotişni boşlaş üçün özingizning birinçi dökoningizni yarating",
+    "emptySubtitle": "Sotişni boşlaş uçun özingizning birinçi dökoningizni yarating",
     "noImage": "Rasm yöq",
     "noDescription": "Tavsif yöq",
     "addressNotSpecified": "Manzil körsatilmağan",
@@ -189,7 +191,7 @@
   },
   "sellerOrdersPage": {
     "title": "Dökon buyurtmalari: ",
-    "notificationsDisabled": "⚠️ Bildirişlar öçirilgan. Yangi buyurtmalar haqida ovozli signallar olish uchun ularni brauzer sozlamalarida yoqing.",
+    "notificationsDisabled": "⚠️ Bildirişlar öçirilgan. Yangi buyurtmalar haqida ovozli signallar olish uçun ularni brauzer sozlamalarida yoqing.",
     "activeTab": "Faol",
     "archiveTab": "Arxiv",
     "noOrders": "Ushbu kategoriyada buyurtmalar yöq"
@@ -205,7 +207,7 @@
     "dragText": "Rasmni şu yerga taşlang",
     "orChoose": "yoki",
     "selectFileText": "faylni tanlang",
-    "cameraHint": "(yoki rasmga tuşiriş üçün pastdagi tugmani bosing)",
+    "cameraHint": "(yoki rasmga tuşiriş uçun pastdagi tugmani bosing)",
     "chooseFileBtn": "Faylni tanlaş",
     "takePhotoBtn": "Rasmga tuşiriş",
     "submitBtn": "Mahsulot qöşiş",
@@ -242,7 +244,7 @@
   },
   "balancePage": {
     "loading": "Yuklanmoqda...",
-    "noShopError": "Sizda dökon yöq. Balansni köriş üçün dökon yarating.",
+    "noShopError": "Sizda dökon yöq. Balansni köriş uçun dökon yarating.",
     "createShopBtn": "+ Dökon yaratiş",
     "title": "Balans",
     "shopBalance": "Dökon balansi:",
@@ -254,7 +256,7 @@
     "totalTransactions": "Jami tranzaksiyalar (komissiyalar):",
     "totalReceived": "Jami olingan komissiya:",
     "loading": "Yuklanmoqda...",
-    "accessDenied": "Kirish taqiqlangan"
+    "accessDenied": "Kiriş taqiqlangan"
   },
   "createShopPage": {
     "title": "Dökon yaratiş",
@@ -274,7 +276,7 @@
     "dragText": "Rasmni şu yerga taşlang",
     "orChoose": "yoki",
     "selectFileText": "faylni tanlang",
-    "cameraHint": "(yoki rasmga tuşiriş üçün pastdagi tugmani bosing)",
+    "cameraHint": "(yoki rasmga tuşiriş uçun pastdagi tugmani bosing)",
     "imageLoaded": "Rasm yuklandi",
     "chooseFileBtn": "Faylni tanlaş",
     "takePhotoBtn": "Rasmga tuşiriş",
@@ -296,7 +298,7 @@
     "imageLabel": "Rasm",
     "dragText": "Rasmni şu yerga taşlang",
     "selectFileText": "faylni tanlang",
-    "cameraHint": "(yoki rasmga tuşiriş üçün pastdagi tugmani bosing)",
+    "cameraHint": "(yoki rasmga tuşiriş uçun pastdagi tugmani bosing)",
     "imageLoaded": "Rasm yuklandi",
     "chooseFileBtn": "Faylni tanlaş",
     "takePhotoBtn": "Rasmga tuşiriş",
@@ -372,7 +374,7 @@
     "shopNotFound": "Dökön topilmadi",
     "addProduct": "+ Mahsulot qöşiş",
     "productsCount": "Mahsulotlar ({{count}})",
-    "ownerEmptyProducts": "Dököningizda hali mahsulotlar yöq. Qöşiş üçün yuqoridagi tugmani bosing.",
+    "ownerEmptyProducts": "Dököningizda hali mahsulotlar yöq. Qöşiş uçun yuqoridagi tugmani bosing.",
     "buyerEmptyProducts": "Uşbu dökönning hali mahsulotlari yöq.",
     "edit": "✏️ Tahrirlaş",
     "delete": "🗑️ Öçiriş",

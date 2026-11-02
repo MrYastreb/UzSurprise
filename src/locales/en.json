@@ -165,7 +165,9 @@
     "address": "Address:",
     "goToShop": "Go →",
     "emptyTitle": "No shops added yet",
-    "emptySubtitleGuest": "Sign in to create your own shop"
+    "emptySubtitleGuest": "Sign in to create your own shop",
+    "addressLabel": "Address:",
+    "seller": "Seller:"
   },
   "myShopsPage": {
     "title": "My Shops",

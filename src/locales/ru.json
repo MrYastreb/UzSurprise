@@ -165,7 +165,9 @@
     "address": "Адрес:",
     "goToShop": "Перейти →",
     "emptyTitle": "Магазины пока не добавлены",
-    "emptySubtitleGuest": "Войдите в систему, чтобы создать свой магазин"
+    "emptySubtitleGuest": "Войдите в систему, чтобы создать свой магазин",
+    "addressLabel": "Адрес:",
+    "seller": "Продавец:"
   },
   "myShopsPage": {
     "title": "Мои магазины",
