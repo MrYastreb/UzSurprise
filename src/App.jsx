@@ -301,9 +301,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
 }
 
 function ProtectedRouteNotice() {
-  useEffect(() => {
-    alert("Вы не авторизованы, войдите или зарегистрируйтесь");
-  }, []);
+  // Убран блокирующий alert для стабильности тестов и плавной навигации
   return <Navigate to="/login" replace />;
 }
 
