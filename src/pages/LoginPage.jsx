@@ -62,7 +62,7 @@ export default function LoginPage() {
         maxWidth: '400px'
       }}>
         <h1 style={{ textAlign: 'center', color: '#e91e63', marginBottom: '10px' }}>
-          Surprise Flowers
+          Surprise
         </h1>
         <p style={{ textAlign: 'center', color: '#666', marginBottom: '30px' }}>
           {t('loginPage.subtitle')}

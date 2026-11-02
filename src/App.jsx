@@ -294,14 +294,13 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         </Routes>
       </main>
       <footer className="footer" style={{ textAlign: 'center', padding: '20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
-        <p>© 2025 Surprise Flowers. Все права защищены.</p>
+        <p>© 2025 Surprise. Все права защищены.</p>
       </footer>
     </div>
   );
 }
 
 function ProtectedRouteNotice() {
-  // Убран блокирующий alert для стабильности тестов и плавной навигации
   return <Navigate to="/login" replace />;
 }
 
