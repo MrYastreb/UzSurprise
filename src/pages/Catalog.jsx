@@ -98,7 +98,6 @@ export default function Catalog({ user }) {
         
         if (productsError) throw productsError;
 
-        // Показываем все товары без исключением собственных товаров продавца
         if (mounted) {
           setProducts(productsData || []);
         }
@@ -191,7 +190,12 @@ export default function Catalog({ user }) {
 
   return (
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '20px', color: '#333', textAlign: 'center' }}>{t('catalog.title')}</h1>
+      <h1 style={{ fontSize: '2rem', marginBottom: '10px', color: '#333', textAlign: 'center' }}>{t('catalog.title')}</h1>
+      
+      {/* Динамическое пояснение-слоган из i18n */}
+      <p style={{ textAlign: 'center', color: '#666', fontSize: '1.05rem', marginBottom: '25px', maxWidth: '700px', marginInline: 'auto', lineHeight: '1.5' }}>
+        {t('catalog.subtitle')}
+      </p>
 
       <div style={{ display: 'flex', gap: '15px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <input
