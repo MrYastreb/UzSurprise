@@ -92,8 +92,15 @@ export default function ShopPage({ user }) {
       
       <div style={{ marginBottom: '30px', textAlign: 'center' }}>
         <h1 style={{ fontSize: '2.5rem', marginBottom: '10px' }}>{shop.name}</h1>
-        <p style={{ color: '#666', fontSize: '1.1rem' }}>{shop.description}</p>
-        <p style={{ color: '#888' }}>📍 {shop.address}</p>
+        <p style={{ color: '#666', fontSize: '1.1rem', maxWidth: '700px', margin: '0 auto 10px' }}>{shop.description}</p>
+        <p style={{ color: '#888', marginBottom: '5px' }}>📍 {shop.address}</p>
+        {shop.phone && <p style={{ color: '#888', marginBottom: '5px' }}>📞 {shop.phone}</p>}
+        
+        {shop.open_time && shop.close_time && (
+          <p style={{ color: '#4caf50', fontWeight: '500', fontSize: '0.95rem' }}>
+            🕒 {shop.open_time.slice(0, 5)} — {shop.close_time.slice(0, 5)}
+          </p>
+        )}
         
         {isOwner && (
           <button 

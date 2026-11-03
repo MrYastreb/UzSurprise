@@ -14,6 +14,8 @@ export default function EditShopPage({ user }) {
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
   const [description, setDescription] = useState('');
+  const [openTime, setOpenTime] = useState('09:00');
+  const [closeTime, setCloseTime] = useState('21:00');
   const [image, setImage] = useState(null);
   const [imageUrl, setImageUrl] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
@@ -87,6 +89,8 @@ export default function EditShopPage({ user }) {
         setAddress(shopData.address || '');
         setPhone(shopData.phone || '');
         setDescription(shopData.description || '');
+        setOpenTime(shopData.open_time ? shopData.open_time.slice(0, 5) : '09:00');
+        setCloseTime(shopData.close_time ? shopData.close_time.slice(0, 5) : '21:00');
         setImageUrl(shopData.image_url || '');
         
         if (shopData.longitude && shopData.latitude) {
@@ -230,6 +234,8 @@ export default function EditShopPage({ user }) {
         address,
         phone,
         description,
+        open_time: openTime || null,
+        close_time: closeTime || null,
         image_url: imageUrl,
         longitude: coordinates?.lon || null,
         latitude: coordinates?.lat || null
@@ -354,6 +360,27 @@ export default function EditShopPage({ user }) {
               ✅ {t('editShopPage.coordinatesText')}: {coordinates.lat.toFixed(6)}, {coordinates.lon.toFixed(6)}
             </div>
           )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '20px' }}>
+          <div>
+            <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>Время открытия</label>
+            <input
+              type="time"
+              value={openTime}
+              onChange={(e) => setOpenTime(e.target.value)}
+              style={{ width: '100%', padding: '10px 15px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '1rem', boxSizing: 'border-box' }}
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>Время закрытия</label>
+            <input
+              type="time"
+              value={closeTime}
+              onChange={(e) => setCloseTime(e.target.value)}
+              style={{ width: '100%', padding: '10px 15px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '1rem', boxSizing: 'border-box' }}
+            />
+          </div>
         </div>
         
         <div style={{ marginBottom: '20px' }}>

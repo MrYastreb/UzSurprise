@@ -13,6 +13,8 @@ export default function CreateShopPage({ user, onShopCreated }) {
     address: '',
     city: '',
     phone: '',
+    openTime: '09:00',
+    closeTime: '21:00',
     coordinates: null
   });
   
@@ -190,6 +192,8 @@ export default function CreateShopPage({ user, onShopCreated }) {
           address: formData.address,
           city: formData.city,
           phone: formData.phone,
+          open_time: formData.openTime || null,
+          close_time: formData.closeTime || null,
           image_url: imageUrl,
           owner_id: user.id,
           longitude: formData.coordinates?.lon || null,
@@ -308,6 +312,29 @@ export default function CreateShopPage({ user, onShopCreated }) {
           )}
         </div>
         
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+          <div>
+            <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500' }}>Время открытия</label>
+            <input
+              type="time"
+              name="openTime"
+              value={formData.openTime}
+              onChange={handleChange}
+              style={{ width: '100%', padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '1rem', boxSizing: 'border-box' }}
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500' }}>Время закрытия</label>
+            <input
+              type="time"
+              name="closeTime"
+              value={formData.closeTime}
+              onChange={handleChange}
+              style={{ width: '100%', padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '1rem', boxSizing: 'border-box' }}
+            />
+          </div>
+        </div>
+
         <div>
           <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500' }}>{t('createShopPage.phoneLabel')}</label>
           <input
