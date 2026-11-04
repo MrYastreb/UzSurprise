@@ -457,5 +457,10 @@
     "submittingBtn": "Röyxatdan ötilmoqda...",
     "hasAccount": "Akkauntingiz bormi? ",
     "loginLink": "Kiriş"
+  },
+  "favoritesPage": {
+  "title": "Sevimlilar",
+  "empty": "Sevimlilar ro'yxati hozircha bo'sh.",
+  "authRequired": "Sevimlilarni ko'rish uchun tizimga kiring"
   }
 }

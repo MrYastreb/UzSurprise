@@ -457,5 +457,10 @@
     "submittingBtn": "Registering...",
     "hasAccount": "Already have an account? ",
     "loginLink": "Sign in"
+  },
+  "favoritesPage": {
+    "title": "Favorite Products",
+    "empty": "Your favorites list is currently empty.",
+    "authRequired": "Please log in to view your favorites"
   }
 }
