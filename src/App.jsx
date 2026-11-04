@@ -20,6 +20,7 @@ import SellerOrdersPage from './pages/SellerOrdersPage';
 import BalancePage from './pages/BalancePage';
 import AdminPanel from './pages/AdminPanel';
 import PlatformBalancePage from './pages/PlatformBalancePage';
+import FavoritesPage from './pages/FavoritesPage';
 import { supabase } from './utils/supabaseClient';
 
 function App() {
@@ -265,6 +266,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/create-product/:shopId" element={user ? <AddProductPage user={user} /> : <ProtectedRouteNotice />} />
           <Route path="/edit-product/:id" element={user ? <EditProductPage user={user} /> : <ProtectedRouteNotice />} />
           
+          <Route path="/favorites" element={
+            user ? <FavoritesPage user={user} /> : <ProtectedRouteNotice />
+          } />
+
           <Route path="/cart" element={
             user && !isSellerMode ? <CheckoutPage user={user} /> : <ProtectedRouteNotice />
           } />

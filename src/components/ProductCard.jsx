@@ -1,5 +1,5 @@
 // src/components/ProductCard.jsx
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
@@ -11,6 +11,8 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [showReceiverForm, setShowReceiverForm] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [favLoading, setFavLoading] = useState(false);
   const [receiverData, setReceiverData] = useState({
     name: '',
     phone: '',
@@ -21,6 +23,57 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
 
   const isOwner = user && userShops && userShops.some(shop => shop.id === product.shop_id);
   const showButtons = user && !isOwner && !isSellerMode;
+
+  useEffect(() => {
+    const checkFavorite = async () => {
+      if (!user) return;
+      try {
+        const { data } = await supabase
+          .from('favorites')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('product_id', product.id)
+          .maybeSingle();
+
+        if (data) setIsFavorite(true);
+      } catch (err) {
+        console.error('Ошибка проверки избранного:', err);
+      }
+    };
+
+    checkFavorite();
+  }, [product.id, user]);
+
+  const toggleFavorite = async (e) => {
+    e.stopPropagation();
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+
+    setFavLoading(true);
+    try {
+      if (isFavorite) {
+        const { error } = await supabase
+          .from('favorites')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('product_id', product.id);
+
+        if (!error) setIsFavorite(false);
+      } else {
+        const { error } = await supabase
+          .from('favorites')
+          .insert({ user_id: user.id, product_id: product.id });
+
+        if (!error) setIsFavorite(true);
+      }
+    } catch (err) {
+      console.error('Ошибка переключения избранного:', err);
+    } finally {
+      setFavLoading(false);
+    }
+  };
 
   const getProductName = () => {
     return product.name_ru || product.name_uz || product.name || 'Без названия';
@@ -144,8 +197,35 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
         overflow: 'hidden',
         boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
         transition: 'transform 0.2s',
-        backgroundColor: 'white'
+        backgroundColor: 'white',
+        position: 'relative'
       }}>
+        {/* Кнопка Избранное (Сердечко) */}
+        <button
+          onClick={toggleFavorite}
+          disabled={favLoading}
+          title="Избранное"
+          style={{
+            position: 'absolute',
+            top: '10px',
+            right: '10px',
+            background: 'rgba(255, 255, 255, 0.9)',
+            border: 'none',
+            borderRadius: '50%',
+            width: '36px',
+            height: '36px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            zIndex: 2,
+            boxShadow: '0 2px 5px rgba(0,0,0,0.15)',
+            fontSize: '18px'
+          }}
+        >
+          {isFavorite ? '❤️' : '🤍'}
+        </button>
+
         <div style={{
           height: '200px',
           backgroundColor: '#f9f9f9',

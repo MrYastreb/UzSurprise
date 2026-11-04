@@ -5,6 +5,7 @@
     "catalog": "Catalog",
     "chat": "Chat",
     "cart": "Cart",
+    "favorites": "Favorites",
     "myOrders": "My orders",
     "sellerOrders": "Orders",
     "admin": "Admin",

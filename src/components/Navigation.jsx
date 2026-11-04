@@ -248,7 +248,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
 
           {/* ✅ СТРОКА 6: Навигация каталога */}
           {!isAdminPage && (
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {!isSellerMode ? (
                 <>
                   <Link to="/catalog" style={{
@@ -270,6 +270,27 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   }}>
                     {t('nav.catalog')}
                   </Link>
+                  {user && (
+                    <Link to="/favorites" style={{
+                      flex: 1,
+                      backgroundColor: '#ffebee',
+                      color: '#e91e63',
+                      border: 'none',
+                      padding: '12px 8px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      fontWeight: '500',
+                      textAlign: 'center',
+                      textDecoration: 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minHeight: '44px'
+                    }}>
+                      ❤️
+                    </Link>
+                  )}
                   <Link to="/cart" style={{
                     flex: 1,
                     backgroundColor: '#f1f3f5',
@@ -551,6 +572,11 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
               {!isSellerMode && (
                 <Link to="/catalog" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
                   {t('nav.catalog')}
+                </Link>
+              )}
+              {user && !isSellerMode && (
+                <Link to="/favorites" style={{ textDecoration: 'none', color: '#e91e63', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                  ❤️ {t('nav.favorites') || 'Избранное'}
                 </Link>
               )}
               <Link to="/chat" style={{ 
