@@ -295,7 +295,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             {getProductName()}
           </h3>
           
-          {/* Рейтинг и отзывы */}
+          {/* Рейтинг и отзывы с мультиязычной поддержкой */}
           <div 
             onClick={() => setShowReviewsModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '8px', cursor: 'pointer', fontSize: '0.85rem' }}
@@ -303,10 +303,10 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             {reviewsCount > 0 ? (
               <>
                 <span style={{ color: '#ffb300' }}>⭐ {avgRating}</span>
-                <span style={{ color: '#666' }}>({reviewsCount} {reviewsCount === 1 ? 'отзыв' : reviewsCount < 5 ? 'отзыва' : 'отзывов'})</span>
+                <span style={{ color: '#666' }}>({reviewsCount} {t('productCard.reviewsCount')})</span>
               </>
             ) : (
-              <span style={{ color: '#888', fontStyle: 'italic' }}>⭐ Пока нет отзывов</span>
+              <span style={{ color: '#888', fontStyle: 'italic' }}>{t('productCard.noReviews')}</span>
             )}
           </div>
 
