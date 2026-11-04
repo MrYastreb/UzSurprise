@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
+import ProductReviews from './ProductReviews';
 
 export default function ProductCard({ product, user, userShops, isSellerMode }) {
   const { t } = useTranslation();
@@ -11,8 +12,12 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [showReceiverForm, setShowReceiverForm] = useState(false);
+  const [showReviewsModal, setShowReviewsModal] = useState(false); // Модалка отзывов
   const [isFavorite, setIsFavorite] = useState(false);
   const [favLoading, setFavLoading] = useState(false);
+  const [avgRating, setAvgRating] = useState(0);
+  const [reviewsCount, setReviewsCount] = useState(0);
+
   const [receiverData, setReceiverData] = useState({
     name: '',
     phone: '',
@@ -25,24 +30,39 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   const showButtons = user && !isOwner && !isSellerMode;
 
   useEffect(() => {
-    const checkFavorite = async () => {
-      if (!user) return;
+    const checkFavoriteAndReviews = async () => {
+      if (!product?.id) return;
       try {
-        const { data } = await supabase
-          .from('favorites')
-          .select('id')
-          .eq('user_id', user.id)
-          .eq('product_id', product.id)
-          .maybeSingle();
+        // Проверка избранного
+        if (user) {
+          const { data: favData } = await supabase
+            .from('favorites')
+            .select('id')
+            .eq('user_id', user.id)
+            .eq('product_id', product.id)
+            .maybeSingle();
 
-        if (data) setIsFavorite(true);
+          if (favData) setIsFavorite(true);
+        }
+
+        // Загрузка средней оценки и количества отзывов
+        const { data: revData } = await supabase
+          .from('reviews')
+          .select('rating')
+          .eq('product_id', product.id);
+
+        if (revData && revData.length > 0) {
+          const sum = revData.reduce((acc, item) => acc + item.rating, 0);
+          setAvgRating((sum / revData.length).toFixed(1));
+          setReviewsCount(revData.length);
+        }
       } catch (err) {
-        console.error('Ошибка проверки избранного:', err);
+        console.error('Ошибка загрузки данных товара:', err);
       }
     };
 
-    checkFavorite();
-  }, [product.id, user]);
+    checkFavoriteAndReviews();
+  }, [product.id, user, showReviewsModal]);
 
   const toggleFavorite = async (e) => {
     e.stopPropagation();
@@ -254,6 +274,16 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
           <h3 style={{ margin: '0 0 5px 0', fontSize: '1.1rem', fontWeight: '500', color: '#333' }}>
             {getProductName()}
           </h3>
+          
+          {/* Рейтинг и отзывы (кликабельно) */}
+          <div 
+            onClick={() => setShowReviewsModal(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '8px', cursor: 'pointer', fontSize: '0.85rem' }}
+          >
+            <span style={{ color: '#ffb300' }}>⭐ {reviewsCount > 0 ? avgRating : '0.0'}</span>
+            <span style={{ color: '#666' }}>({reviewsCount} отзывов)</span>
+          </div>
+
           <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '10px', minHeight: '40px' }}>
             {getProductDescription()}
           </p>
@@ -350,6 +380,60 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
           )}
         </div>
       </div>
+
+      {/* Модальное окно для отзывов */}
+      {showReviewsModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000,
+          padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            padding: '25px',
+            borderRadius: '12px',
+            maxWidth: '600px',
+            width: '100%',
+            maxHeight: '90vh',
+            overflowY: 'auto',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
+            position: 'relative'
+          }}>
+            <button
+              onClick={() => setShowReviewsModal(false)}
+              style={{
+                position: 'absolute',
+                top: '15px',
+                right: '15px',
+                background: 'none',
+                border: 'none',
+                fontSize: '1.2rem',
+                cursor: 'pointer',
+                color: '#666'
+              }}
+            >
+              ✕
+            </button>
+            
+            <h2 style={{ marginBottom: '15px', fontSize: '1.3rem', color: '#333' }}>
+              Отзывы о товаре: {getProductName()}
+            </h2>
+
+            {/* Подключаем компонент отзывов */}
+            <ProductReviews productId={product.id} />
+          </div>
+        </div>
+      )}
+
+      {/* Модальное окно оформления заказа */}
       {showReceiverForm && (
         <div style={{
           position: 'fixed',
