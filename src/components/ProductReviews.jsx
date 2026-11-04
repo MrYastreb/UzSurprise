@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '../supabaseClient';
+import { supabase } from '../utils/supabaseClient';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function ProductReviews({ productId }) {
