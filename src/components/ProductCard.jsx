@@ -12,7 +12,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [showReceiverForm, setShowReceiverForm] = useState(false);
-  const [showReviewsModal, setShowReviewsModal] = useState(false); // Модалка отзывов
+  const [showReviewsModal, setShowReviewsModal] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [favLoading, setFavLoading] = useState(false);
   const [avgRating, setAvgRating] = useState(0);
@@ -33,7 +33,6 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     const checkFavoriteAndReviews = async () => {
       if (!product?.id) return;
       try {
-        // Проверка избранного
         if (user) {
           const { data: favData } = await supabase
             .from('favorites')
@@ -45,7 +44,6 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
           if (favData) setIsFavorite(true);
         }
 
-        // Загрузка средней оценки и количества отзывов
         const { data: revData } = await supabase
           .from('reviews')
           .select('rating')
@@ -55,6 +53,9 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
           const sum = revData.reduce((acc, item) => acc + item.rating, 0);
           setAvgRating((sum / revData.length).toFixed(1));
           setReviewsCount(revData.length);
+        } else {
+          setAvgRating(0);
+          setReviewsCount(0);
         }
       } catch (err) {
         console.error('Ошибка загрузки данных товара:', err);
@@ -144,6 +145,26 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     navigate(`/chat/${product.shop_id}`);
   };
 
+  // Логика удаления товара владельцем
+  const handleDeleteProduct = async () => {
+    if (!window.confirm(t('productCard.deleteConfirm') || 'Вы уверены, что хотите удалить этот товар?')) {
+      return;
+    }
+    try {
+      setError(null);
+      const { error: deleteError } = await supabase
+        .from('products')
+        .delete()
+        .eq('id', product.id);
+
+      if (deleteError) throw deleteError;
+      window.location.reload();
+    } catch (err) {
+      console.error('Error deleting product:', err);
+      setError('Не удалось удалить товар: ' + err.message);
+    }
+  };
+
   const handleReceiverSubmit = async (e) => {
     e.preventDefault();
     if (!receiverData.name || !receiverData.phone) {
@@ -220,7 +241,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
         backgroundColor: 'white',
         position: 'relative'
       }}>
-        {/* Кнопка Избранное (Сердечко) */}
+        {/* Кнопка Избранное */}
         <button
           onClick={toggleFavorite}
           disabled={favLoading}
@@ -275,7 +296,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             {getProductName()}
           </h3>
           
-          {/* Рейтинг и отзывы (кликабельно) */}
+          {/* Рейтинг и отзывы */}
           <div 
             onClick={() => setShowReviewsModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '8px', cursor: 'pointer', fontSize: '0.85rem' }}
@@ -301,11 +322,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
                 {t('productCard.edit')}
               </button>
               <button
-                onClick={() => {
-                  if (window.confirm(t('productCard.deleteConfirm'))) {
-                    // Логика удаления
-                  }
-                }}
+                onClick={handleDeleteProduct}
                 style={{ backgroundColor: '#ffebee', color: '#e53935', border: 'none', padding: '6px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.9rem' }}
               >
                 {t('productCard.delete')}
@@ -400,35 +417,14 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             backgroundColor: 'white',
             padding: '25px',
             borderRadius: '12px',
-            maxWidth: '600px',
+            maxWidth: '550px',
             width: '100%',
             maxHeight: '90vh',
             overflowY: 'auto',
             boxShadow: '0 4px 20px rgba(0,0,0,0.3)',
             position: 'relative'
           }}>
-            <button
-              onClick={() => setShowReviewsModal(false)}
-              style={{
-                position: 'absolute',
-                top: '15px',
-                right: '15px',
-                background: 'none',
-                border: 'none',
-                fontSize: '1.2rem',
-                cursor: 'pointer',
-                color: '#666'
-              }}
-            >
-              ✕
-            </button>
-            
-            <h2 style={{ marginBottom: '15px', fontSize: '1.3rem', color: '#333' }}>
-              Отзывы о товаре: {getProductName()}
-            </h2>
-
-            {/* Подключаем компонент отзывов */}
-            <ProductReviews productId={product.id} />
+            <ProductReviews productId={product.id} onClose={() => setShowReviewsModal(false)} />
           </div>
         </div>
       )}
