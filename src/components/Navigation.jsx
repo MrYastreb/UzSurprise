@@ -17,6 +17,14 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance';
   const currentActiveRole = isAdminPage ? 'admin' : (isSellerMode ? 'seller' : 'buyer');
 
+  // Определяем активные вкладки по текущему пути
+  const isCatalogActive = location.pathname === '/' || location.pathname === '/catalog';
+  const isFavoritesActive = location.pathname === '/favorites';
+  const isCartActive = location.pathname === '/cart';
+  const isChatActive = location.pathname.startsWith('/chat');
+  const isOrdersActive = location.pathname === '/my-orders';
+  const isSellerOrdersActive = location.pathname === '/seller-orders';
+
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth <= 768);
     window.addEventListener('resize', handleResize);
@@ -43,11 +51,10 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const handleLogout = async () => {
     try {
       setLogoutError(null);
-      await logout(); // Вызываем очистку из AuthContext
+      await logout();
     } catch (err) {
       console.error('Unexpected error during logout:', err);
     } finally {
-      // Принудительно перезагружаем страницу и открываем чистый экран входа
       window.location.replace('/login');
     }
   };
@@ -71,7 +78,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
           flexDirection: 'column',
           gap: '8px'
         }}>
-          {/* ✅ СТРОКА 1: Логотип */}
+          {/* Логотип */}
           <Link to="/" style={{
             textDecoration: 'none',
             color: '#e91e63',
@@ -83,7 +90,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             Surprise
           </Link>
 
-          {/* ✅ СТРОКА 2: Кнопка Админ */}
+          {/* Кнопка Админ */}
           {(user?.role === 'owner' || user?.role === 'admin') && (
             <Link 
               to="/admin" 
@@ -103,7 +110,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             </Link>
           )}
 
-          {/* ✅ СТРОКА 3: Переключатель Покупатель/Продавец */}
+          {/* Переключатель Покупатель/Продавец */}
           {user && (
             <div style={{ 
               display: 'flex',
@@ -158,12 +165,12 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             </div>
           )}
 
-          {/* ✅ СТРОКА 4: Переключатель языков */}
+          {/* Переключатель языков */}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: '5px' }}>
             <LanguageSwitcher />
           </div>
 
-          {/* ✅ СТРОКА 5: Магазины / Кошелек / Выход (или Вход если гость) */}
+          {/* Магазины / Кошелек / Выход */}
           <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
             <Link 
               to={isSellerMode ? "/manage-shops" : "/shops"}
@@ -246,15 +253,15 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             )}
           </div>
 
-          {/* ✅ СТРОКА 6: Навигация каталога */}
+          {/* Навигация каталога с правильной динамической подсветкой */}
           {!isAdminPage && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {!isSellerMode ? (
                 <>
                   <Link to="/catalog" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isCatalogActive ? '#e91e63' : '#f1f3f5',
+                    color: isCatalogActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -273,8 +280,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   {user && (
                     <Link to="/favorites" style={{
                       flex: 1,
-                      backgroundColor: '#ffebee',
-                      color: '#e91e63',
+                      backgroundColor: isFavoritesActive ? '#e91e63' : '#ffebee',
+                      color: isFavoritesActive ? 'white' : '#e91e63',
                       border: 'none',
                       padding: '12px 8px',
                       borderRadius: '8px',
@@ -293,8 +300,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   )}
                   <Link to="/cart" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isCartActive ? '#e91e63' : '#f1f3f5',
+                    color: isCartActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -312,8 +319,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   </Link>
                   <Link to="/chat" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isChatActive ? '#e91e63' : '#f1f3f5',
+                    color: isChatActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -351,8 +358,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   </Link>
                   <Link to="/my-orders" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isOrdersActive ? '#e91e63' : '#f1f3f5',
+                    color: isOrdersActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -373,8 +380,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 <>
                   <Link to="/chat" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isChatActive ? '#e91e63' : '#f1f3f5',
+                    color: isChatActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -412,8 +419,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   </Link>
                   <Link to="/seller-orders" style={{
                     flex: 1,
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
+                    backgroundColor: isSellerOrdersActive ? '#e91e63' : '#f1f3f5',
+                    color: isSellerOrdersActive ? 'white' : '#333',
                     border: 'none',
                     padding: '12px 8px',
                     borderRadius: '8px',
@@ -570,19 +577,29 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 {isSellerMode ? t('nav.myShops') : t('nav.shops')}
               </Link>
               {!isSellerMode && (
-                <Link to="/catalog" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                <Link to="/catalog" style={{ 
+                  textDecoration: 'none', 
+                  color: isCatalogActive ? '#e91e63' : '#333', 
+                  fontWeight: isCatalogActive ? 'bold' : 500, 
+                  whiteSpace: 'nowrap' 
+                }}>
                   {t('nav.catalog')}
                 </Link>
               )}
               {user && !isSellerMode && (
-                <Link to="/favorites" style={{ textDecoration: 'none', color: '#e91e63', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                <Link to="/favorites" style={{ 
+                  textDecoration: 'none', 
+                  color: isFavoritesActive ? '#e91e63' : '#666', 
+                  fontWeight: isFavoritesActive ? 'bold' : 500, 
+                  whiteSpace: 'nowrap' 
+                }}>
                   ❤️ {t('nav.favorites') || 'Избранное'}
                 </Link>
               )}
               <Link to="/chat" style={{ 
                 textDecoration: 'none', 
-                color: '#333', 
-                fontWeight: 500, 
+                color: isChatActive ? '#e91e63' : '#333', 
+                fontWeight: isChatActive ? 'bold' : 500, 
                 whiteSpace: 'nowrap',
                 position: 'relative',
                 display: 'inline-block'
@@ -608,17 +625,32 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 )}
               </Link>
               {!isSellerMode && (
-                <Link to="/cart" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                <Link to="/cart" style={{ 
+                  textDecoration: 'none', 
+                  color: isCartActive ? '#e91e63' : '#333', 
+                  fontWeight: isCartActive ? 'bold' : 500, 
+                  whiteSpace: 'nowrap' 
+                }}>
                   {t('nav.cart')}
                 </Link>
               )}
               {!isSellerMode && (
-                <Link to="/my-orders" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                <Link to="/my-orders" style={{ 
+                  textDecoration: 'none', 
+                  color: isOrdersActive ? '#e91e63' : '#333', 
+                  fontWeight: isOrdersActive ? 'bold' : 500, 
+                  whiteSpace: 'nowrap' 
+                }}>
                   {t('nav.myOrders')}
                 </Link>
               )}
               {isSellerMode && (
-                <Link to="/seller-orders" style={{ textDecoration: 'none', color: '#333', fontWeight: 500, whiteSpace: 'nowrap' }}>
+                <Link to="/seller-orders" style={{ 
+                  textDecoration: 'none', 
+                  color: isSellerOrdersActive ? '#e91e63' : '#333', 
+                  fontWeight: isSellerOrdersActive ? 'bold' : 500, 
+                  whiteSpace: 'nowrap' 
+                }}>
                   {t('nav.sellerOrders')}
                 </Link>
               )}
