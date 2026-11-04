@@ -145,7 +145,6 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     navigate(`/chat/${product.shop_id}`);
   };
 
-  // Логика удаления товара владельцем
   const handleDeleteProduct = async () => {
     if (!window.confirm(t('productCard.deleteConfirm') || 'Вы уверены, что хотите удалить этот товар?')) {
       return;
@@ -301,8 +300,14 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             onClick={() => setShowReviewsModal(true)}
             style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '8px', cursor: 'pointer', fontSize: '0.85rem' }}
           >
-            <span style={{ color: '#ffb300' }}>⭐ {reviewsCount > 0 ? avgRating : '0.0'}</span>
-            <span style={{ color: '#666' }}>({reviewsCount} отзывов)</span>
+            {reviewsCount > 0 ? (
+              <>
+                <span style={{ color: '#ffb300' }}>⭐ {avgRating}</span>
+                <span style={{ color: '#666' }}>({reviewsCount} {reviewsCount === 1 ? 'отзыв' : reviewsCount < 5 ? 'отзыва' : 'отзывов'})</span>
+              </>
+            ) : (
+              <span style={{ color: '#888', fontStyle: 'italic' }}>⭐ Пока нет отзывов</span>
+            )}
           </div>
 
           <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '10px', minHeight: '40px' }}>
