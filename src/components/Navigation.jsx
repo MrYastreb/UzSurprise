@@ -376,9 +376,29 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    minHeight: '44px'
+                    minHeight: '44px',
+                    position: 'relative',
+                    overflow: 'visible'
                   }}>
                     {t('nav.myOrders')}
+                    {unreadMessagesCount > 0 && (
+                      <span style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        backgroundColor: '#e91e63',
+                        color: 'white',
+                        borderRadius: '10px',
+                        padding: '1px 5px',
+                        fontSize: '0.65rem',
+                        fontWeight: 'bold',
+                        minWidth: '16px',
+                        textAlign: 'center',
+                        zIndex: 10
+                      }}>
+                        {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                      </span>
+                    )}
                   </Link>
                 </>
               ) : (
@@ -437,9 +457,29 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    minHeight: '44px'
+                    minHeight: '44px',
+                    position: 'relative',
+                    overflow: 'visible'
                   }}>
                     {t('nav.sellerOrders')}
+                    {unreadMessagesCount > 0 && (
+                      <span style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        backgroundColor: '#e91e63',
+                        color: 'white',
+                        borderRadius: '10px',
+                        padding: '1px 5px',
+                        fontSize: '0.65rem',
+                        fontWeight: 'bold',
+                        minWidth: '16px',
+                        textAlign: 'center',
+                        zIndex: 10
+                      }}>
+                        {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                      </span>
+                    )}
                   </Link>
                   {user && user.isSeller && !isAdminPage && (
                     <div style={{ position: 'relative', flex: 1 }}>
@@ -665,11 +705,31 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   color: isOrdersActive ? activeColor : '#333', 
                   fontWeight: isOrdersActive ? 'bold' : 500, 
                   whiteSpace: 'nowrap',
+                  position: 'relative',
+                  display: 'inline-block',
                   padding: '4px 8px',
                   borderRadius: '4px',
                   backgroundColor: isOrdersActive ? activeBg : 'transparent'
                 }}>
                   {t('nav.myOrders')}
+                  {unreadMessagesCount > 0 && (
+                    <span style={{
+                      position: 'absolute',
+                      top: '-8px',
+                      right: '-12px',
+                      backgroundColor: '#e91e63',
+                      color: 'white',
+                      borderRadius: '10px',
+                      padding: '1px 5px',
+                      fontSize: '0.65rem',
+                      fontWeight: 'bold',
+                      minWidth: '16px',
+                      textAlign: 'center',
+                      zIndex: 10
+                    }}>
+                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                    </span>
+                  )}
                 </Link>
               )}
               {isSellerMode && (
@@ -678,11 +738,31 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                   color: isSellerOrdersActive ? activeColor : '#333', 
                   fontWeight: isSellerOrdersActive ? 'bold' : 500, 
                   whiteSpace: 'nowrap',
+                  position: 'relative',
+                  display: 'inline-block',
                   padding: '4px 8px',
                   borderRadius: '4px',
                   backgroundColor: isSellerOrdersActive ? activeBg : 'transparent'
                 }}>
                   {t('nav.sellerOrders')}
+                  {unreadMessagesCount > 0 && (
+                    <span style={{
+                      position: 'absolute',
+                      top: '-8px',
+                      right: '-12px',
+                      backgroundColor: '#e91e63',
+                      color: 'white',
+                      borderRadius: '10px',
+                      padding: '1px 5px',
+                      fontSize: '0.65rem',
+                      fontWeight: 'bold',
+                      minWidth: '16px',
+                      textAlign: 'center',
+                      zIndex: 10
+                    }}>
+                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                    </span>
+                  )}
                 </Link>
               )}
             </>
