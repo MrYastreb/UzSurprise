@@ -251,9 +251,11 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
+          {/* Исправлен роут чата: администратору принудительно ставим isSellerMode={false}, чтобы не включался режим покупателя */}
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
           } />
+          
           <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/create-shop" element={
