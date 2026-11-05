@@ -7,23 +7,17 @@ export default function LoginPage() {
   const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState('');
-
-  // Функция для перевода системных ошибок Supabase
-  const getLocalizedError = (errMessage) => {
-    if (!errMessage) return '';
-    const lower = errMessage.toLowerCase();
-    if (lower.includes('rate limit') || lower.includes('email rate limit exceeded')) {
-      return t('loginPage.rateLimitError');
-    }
-    return errMessage;
-  };
+  
+  // Храним тип/ключ ошибки («rateLimit», «success» или обычный текст) вместо готовой строки
+  const [errorType, setErrorType] = useState(''); 
+  const [successMessage, setSuccessMessage] = useState(false);
 
   // Вход через Email (Magic Link)
   const handleEmailLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setMessage('');
+    setErrorType('');
+    setSuccessMessage(false);
 
     try {
       const { error } = await supabase.auth.signInWithOtp({
@@ -31,10 +25,14 @@ export default function LoginPage() {
       });
 
       if (error) throw error;
-      setMessage(t('loginPage.successMessage'));
+      setSuccessMessage(true);
     } catch (error) {
-      // Используем переводы для префикса и текста ошибки
-      setMessage(t('loginPage.errorMessage') + getLocalizedError(error.message));
+      const lower = error.message.toLowerCase();
+      if (lower.includes('rate limit') || lower.includes('email rate limit exceeded')) {
+        setErrorType('rateLimit');
+      } else {
+        setErrorType(error.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -43,6 +41,8 @@ export default function LoginPage() {
   // Вход через Google
   const handleGoogleLogin = async () => {
     try {
+      setErrorType('');
+      setSuccessMessage(false);
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -52,8 +52,25 @@ export default function LoginPage() {
 
       if (error) throw error;
     } catch (error) {
-      setMessage(t('loginPage.googleError') + getLocalizedError(error.message));
+      const lower = error.message.toLowerCase();
+      if (lower.includes('rate limit') || lower.includes('email rate limit exceeded')) {
+        setErrorType('rateLimit');
+      } else {
+        setErrorType(error.message);
+      }
     }
+  };
+
+  // Функция для динамического формирования текста ошибки под текущий язык
+  const renderErrorMessage = () => {
+    if (!errorType) return null;
+    
+    if (errorType === 'rateLimit') {
+      return t('loginPage.errorMessage') + t('loginPage.rateLimitError');
+    }
+    
+    // Если это какая-то другая системная ошибка
+    return t('loginPage.errorMessage') + errorType;
   };
 
   return (
@@ -143,7 +160,7 @@ export default function LoginPage() {
         {/* Форма Email */}
         <form onSubmit={handleEmailLogin}>
           <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'block', marginBottom: '80px' || '8px', fontWeight: '500' }}>
+            <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>
               {t('loginPage.emailLabel')}
             </label>
             <input
@@ -182,17 +199,33 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {message && (
+        {/* Блок для успешного сообщения */}
+        {successMessage && (
           <div style={{ 
             marginTop: '20px', 
             padding: '12px', 
             borderRadius: '8px', 
-            backgroundColor: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') || message.includes('yuborildi') ? '#d4edda' : '#f8d7da',
-            color: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') || message.includes('yuborildi') ? '#155724' : '#721c24',
+            backgroundColor: '#d4edda',
+            color: '#155724',
             textAlign: 'center',
             fontSize: '0.9rem'
           }}>
-            {message}
+            {t('loginPage.successMessage')}
+          </div>
+        )}
+
+        {/* Блок для ошибки — теперь текст генерируется динамически через функции перевода */}
+        {errorType && (
+          <div style={{ 
+            marginTop: '20px', 
+            padding: '12px', 
+            borderRadius: '8px', 
+            backgroundColor: '#f8d7da',
+            color: '#721c24',
+            textAlign: 'center',
+            fontSize: '0.9rem'
+          }}>
+            {renderErrorMessage()}
           </div>
         )}
 
