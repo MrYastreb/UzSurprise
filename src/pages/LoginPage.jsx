@@ -33,7 +33,8 @@ export default function LoginPage() {
       if (error) throw error;
       setMessage(t('loginPage.successMessage'));
     } catch (error) {
-      setMessage((t('loginPage.errorMessage') || 'Ошибка: ') + getLocalizedError(error.message));
+      // Используем переводы для префикса и текста ошибки
+      setMessage(t('loginPage.errorMessage') + getLocalizedError(error.message));
     } finally {
       setLoading(false);
     }
@@ -51,7 +52,7 @@ export default function LoginPage() {
 
       if (error) throw error;
     } catch (error) {
-      setMessage((t('loginPage.googleError') || 'Ошибка Google: ') + getLocalizedError(error.message));
+      setMessage(t('loginPage.googleError') + getLocalizedError(error.message));
     }
   };
 
@@ -142,7 +143,7 @@ export default function LoginPage() {
         {/* Форма Email */}
         <form onSubmit={handleEmailLogin}>
           <div style={{ marginBottom: '20px' }}>
-            <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>
+            <label style={{ display: 'block', marginBottom: '80px' || '8px', fontWeight: '500' }}>
               {t('loginPage.emailLabel')}
             </label>
             <input
@@ -186,8 +187,8 @@ export default function LoginPage() {
             marginTop: '20px', 
             padding: '12px', 
             borderRadius: '8px', 
-            backgroundColor: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') ? '#d4edda' : '#f8d7da',
-            color: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') ? '#155724' : '#721c24',
+            backgroundColor: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') || message.includes('yuborildi') ? '#d4edda' : '#f8d7da',
+            color: message.includes('Ссылка') || message.includes('Havola') || message.includes('Link') || message.includes('yuborildi') ? '#155724' : '#721c24',
             textAlign: 'center',
             fontSize: '0.9rem'
           }}>
