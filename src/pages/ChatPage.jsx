@@ -72,10 +72,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       navigate('/login');
       return;
     }
-    if (isSellerMode && !activeShop && !isAdminUser) {
-      setLoading(false);
-      return;
-    }
     if (conversationId) {
       loadConversation(conversationId);
     } else {
@@ -139,7 +135,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     try {
       let query;
       if (isAdminUser && !activeShop) {
-        // Админ видит все заказы/диалоги на платформе, если не выбран конкретный магазин
         query = await supabase
           .from('orders')
           .select(`
@@ -161,6 +156,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             shop_id,
             created_at, 
             users(id, email, first_name, last_name),
+            shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
           `)
           .eq('shop_id', activeShop.id)
@@ -174,6 +170,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id,
             created_at, 
             shops(id, name, owner_id),
+            users(id, email, first_name, last_name),
             order_items(products(name_ru, image_url))
           `)
           .eq('buyer_id', user.id)
@@ -218,20 +215,19 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         const lastMessageTime = recentMsg?.created_at;
         const unreadCount = unreadMap[orderId] || 0;
         
-        let titleName;
-        let productImage = null;
-        let productName = null;
-        
         const firstName = order.users?.first_name || '';
         const lastName = order.users?.last_name || '';
         const buyerName = `${firstName} ${lastName}`.trim() || order.users?.email || t('nav.buyer');
         const shopName = order.shops?.name || '';
         
+        let productImage = null;
+        let productName = null;
         if (order.order_items && order.order_items[0]?.products) {
           productImage = order.order_items[0].products.image_url;
           productName = order.order_items[0].products.name_ru;
         }
 
+        let titleName;
         if (isAdminUser || isSellerMode) {
           titleName = `${shopName ? `[${shopName}] ` : ''}${buyerName} (${productName || 'Заказ'})`;
         } else {
@@ -260,6 +256,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const loadConversation = async (orderId) => {
     setLoading(true);
     try {
+      // Универсальная загрузка заказа по ID независимо от роли
       const { data: orderData, error: orderError } = await supabase
         .from('orders')
         .select(`
@@ -306,8 +303,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           .eq('is_read', false)
           .neq('sender_id', user.id);
       }
-
-      await loadConversations();
       
     } catch (err) {
       console.error('Ошибка загрузки разговора:', err);
@@ -319,9 +314,13 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const handleSend = async (imageUrl = null) => {
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
-      const recipientId = (user.id === selectedConversation.buyerId) 
-        ? selectedConversation.ownerId 
-        : selectedConversation.buyerId;
+      // Если отправитель — админ, по умолчанию шлем сообщение покупателю, либо продавцу (в зависимости от контекста)
+      let recipientId = selectedConversation.buyerId;
+      if (isAdminUser && user.id === selectedConversation.buyerId) {
+        recipientId = selectedConversation.ownerId;
+      } else if (!isAdminUser) {
+        recipientId = isSellerMode ? selectedConversation.buyerId : selectedConversation.ownerId;
+      }
       
       const msgData = {
         conversation_id: selectedConversation.id,
@@ -526,7 +525,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           </button>
           <button 
             onClick={() => handleSend()}
-            disabled={!newMessage.trend && !newMessage.trim() && !uploading}
+            disabled={!newMessage.trim() && !uploading}
             style={{
               padding: '12px 20px',
               backgroundColor: newMessage.trim() ? '#e91e63' : '#ccc',
