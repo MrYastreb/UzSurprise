@@ -90,7 +90,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `conversation_id=eq.${conversationId}`
+          filter: `order_id=eq.${conversationId}`
         },
         (payload) => {
           setMessages(prev => {
@@ -117,7 +117,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           event: 'UPDATE',
           schema: 'public',
           table: 'messages',
-          filter: `conversation_id=eq.${conversationId}`
+          filter: `order_id=eq.${conversationId}`
         },
         (payload) => {
           setMessages(prev => prev.map(msg => msg.id === payload.new.id ? payload.new : msg));
@@ -182,7 +182,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         return;
       }
 
-      // Отдельно подгружаем покупателей для заказов, чтобы избежать ошибок 400
       const buyerIds = [...new Set(ordersData.map(o => o.buyer_id).filter(Boolean))];
       let usersMap = {};
       if (buyerIds.length > 0) {
@@ -202,8 +201,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       const { data: allMessages } = await supabase
         .from('messages')
-        .select('conversation_id, content, image_url, created_at, is_read, sender_id')
-        .in('conversation_id', orderIds)
+        .select('order_id, content, image_url, created_at, is_read, sender_id')
+        .in('order_id', orderIds)
         .order('created_at', { ascending: false });
 
       const messagesMap = {};
@@ -211,11 +210,11 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       if (allMessages) {
         allMessages.forEach(msg => {
-          if (!messagesMap[msg.conversation_id]) {
-            messagesMap[msg.conversation_id] = msg;
+          if (!messagesMap[msg.order_id]) {
+            messagesMap[msg.order_id] = msg;
           }
           if (!msg.is_read && msg.sender_id !== user.id) {
-            unreadMap[msg.conversation_id] = (unreadMap[msg.conversation_id] || 0) + 1;
+            unreadMap[msg.order_id] = (unreadMap[msg.order_id] || 0) + 1;
           }
         });
       }
@@ -282,7 +281,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         throw new Error('Заказ не найден');
       }
 
-      // Загружаем данные покупателя отдельно
       let buyerName = t('nav.buyer');
       if (orderData.buyer_id) {
         const { data: userData } = await supabase
@@ -311,7 +309,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
-        .eq('conversation_id', orderId)
+        .eq('order_id', orderId)
         .order('created_at', { ascending: true });
       
       if (msgsError) console.error('Ошибка загрузки сообщений:', msgsError);
@@ -321,7 +319,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         await supabase
           .from('messages')
           .update({ is_read: true })
-          .eq('conversation_id', orderId)
+          .eq('order_id', orderId)
           .eq('is_read', false)
           .neq('sender_id', user.id);
       }
@@ -344,7 +342,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       }
       
       const msgData = {
-        conversation_id: selectedConversation.id,
+        order_id: selectedConversation.id,
         sender_id: user.id,
         recipient_id: recipientId,
         content: newMessage.trim(),
