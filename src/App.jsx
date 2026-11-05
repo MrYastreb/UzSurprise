@@ -252,7 +252,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
           <Route path="/chat/:conversationId?" element={
-            user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} /> : <ProtectedRouteNotice />
+            user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
           } />
           <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
           <Route path="/register" element={<RegisterPage />} />
