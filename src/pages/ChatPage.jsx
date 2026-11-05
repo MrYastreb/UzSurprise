@@ -142,7 +142,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id, 
             shop_id,
             created_at, 
-            users(id, email, first_name, last_name),
+            users(id, email, full_name),
             shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
           `)
@@ -155,7 +155,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id, 
             shop_id,
             created_at, 
-            users(id, email, first_name, last_name),
+            users(id, email, full_name),
             shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
           `)
@@ -170,7 +170,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id,
             created_at, 
             shops(id, name, owner_id),
-            users(id, email, first_name, last_name),
+            users(id, email, full_name),
             order_items(products(name_ru, image_url))
           `)
           .eq('buyer_id', user.id)
@@ -215,9 +215,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         const lastMessageTime = recentMsg?.created_at;
         const unreadCount = unreadMap[orderId] || 0;
         
-        const firstName = order.users?.first_name || '';
-        const lastName = order.users?.last_name || '';
-        const buyerName = `${firstName} ${lastName}`.trim() || order.users?.email || t('nav.buyer');
+        const buyerName = order.users?.full_name || order.users?.email || t('nav.buyer');
         const shopName = order.shops?.name || '';
         
         let productImage = null;
@@ -256,13 +254,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const loadConversation = async (orderId) => {
     setLoading(true);
     try {
-      // Универсальная загрузка заказа по ID независимо от роли
       const { data: orderData, error: orderError } = await supabase
         .from('orders')
         .select(`
           id, buyer_id, shop_id,
           shops(name, owner_id),
-          users(email, first_name, last_name),
+          users(email, full_name),
           order_items(products(name_ru, image_url))
         `)
         .eq('id', orderId)
@@ -272,8 +269,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         throw new Error('Заказ не найден');
       }
 
-      const fullName = `${orderData.users?.first_name || ''} ${orderData.users?.last_name || ''}`.trim();
-      const buyerStr = fullName || orderData.users?.email || t('nav.buyer');
+      const buyerStr = orderData.users?.full_name || orderData.users?.email || t('nav.buyer');
       const shopStr = orderData.shops?.name || t('nav.shops');
       const prodName = orderData.order_items?.[0]?.products?.name_ru || '';
       
@@ -314,7 +310,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const handleSend = async (imageUrl = null) => {
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
-      // Если отправитель — админ, по умолчанию шлем сообщение покупателю, либо продавцу (в зависимости от контекста)
       let recipientId = selectedConversation.buyerId;
       if (isAdminUser && user.id === selectedConversation.buyerId) {
         recipientId = selectedConversation.ownerId;
