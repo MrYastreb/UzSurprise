@@ -328,10 +328,38 @@ export default function SellerOrdersPage({ activeShop }) {
     }
   });
 
+  // Если у пользователя нет выбранного магазина, показываем красивую заглушку вместо редиректа на каталог
   if (!activeShop) {
     return (
-      <div style={{ padding: '2rem', textAlign: 'center' }}>
-        <h2>Выберите магазин в шапке сайта, чтобы просматривать его заказы.</h2>
+      <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto', boxSizing: 'border-box' }}>
+        <h1 style={{ fontSize: '1.75rem', marginBottom: '20px', color: '#333' }}>Заказы</h1>
+        <div style={{ 
+          textAlign: 'center', 
+          padding: '60px 20px', 
+          backgroundColor: 'white', 
+          borderRadius: '12px', 
+          border: '2px dashed #e91e63',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
+        }}>
+          <div style={{ fontSize: '3rem', marginBottom: '15px' }}>📦</div>
+          <h2 style={{ color: '#333', marginBottom: '10px' }}>У вас пока нет магазинов</h2>
+          <p style={{ color: '#666', marginBottom: '25px' }}>Создайте свой первый магазин, чтобы принимать и обрабатывать заказы.</p>
+          <button
+            onClick={() => navigate('/manage-shops')}
+            style={{
+              backgroundColor: '#e91e63',
+              color: 'white',
+              border: 'none',
+              padding: '12px 24px',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '1rem',
+              fontWeight: '600'
+            }}
+          >
+            + Создать магазин
+          </button>
+        </div>
       </div>
     );
   }
@@ -352,7 +380,7 @@ export default function SellerOrdersPage({ activeShop }) {
         </div>
       )}
 
-      {/* ✅ Идентичный по ширине и поведению блок переключения вкладок 50% на 50% */}
+      {/* Переключение вкладок */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', width: '100%', marginBottom: '20px', backgroundColor: '#f0f0f0', padding: '4px', borderRadius: '10px', boxSizing: 'border-box' }}>
         <button
           onClick={() => setActiveTab('active')}
@@ -399,7 +427,7 @@ export default function SellerOrdersPage({ activeShop }) {
       {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
 
       {filteredOrders.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>
+        <div style={{ textAlign: 'center', padding: '40px', color: '#666', backgroundColor: 'white', borderRadius: '12px', border: '1px solid #e0e0e0' }}>
           <p style={{ fontSize: '1.1rem' }}>{t('sellerOrdersPage.noOrders')}</p>
         </div>
       ) : (
@@ -678,6 +706,7 @@ export default function SellerOrdersPage({ activeShop }) {
         })
       )}
 
+      {/* Модальное окно отклонения заказа */}
       {showRejectModal && (
         <div style={{
           position: 'fixed',
@@ -747,6 +776,7 @@ export default function SellerOrdersPage({ activeShop }) {
         </div>
       )}
 
+      {/* Модальное окно подтверждения доставки */}
       {showDeliveryModal && (
         <div style={{
           position: 'fixed',
