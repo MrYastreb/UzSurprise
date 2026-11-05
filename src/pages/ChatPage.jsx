@@ -137,7 +137,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     };
   }, [conversationId, user.id, t]);
 
-  // Функция загрузки списка диалогов с защитой от ложных счетчиков
+  // Функция оптимизированной загрузки списка диалогов
   const loadConversations = async () => {
     setLoading(true);
     try {
@@ -171,37 +171,44 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       }
       
       if (query.error) throw query.error;
-      
-      const convsList = [];
-      
-      for (const order of query.data || []) {
-        const orderId = order.id;
-        
-        // Получаем последнее сообщение для этого заказа
-        const { data: recentMessages } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('conversation_id', orderId)
-          .order('created_at', { ascending: false })
-          .limit(1);
-        
-        const lastMessageText = recentMessages?.[0]?.content || (recentMessages?.[0]?.image_url ? t('chat.photo') : '');
-        const lastMessageTime = recentMessages?.[0]?.created_at;
-        
-        // Считаем непрочитанные ТОЛЬКО если в диалоге реально есть сообщения
-        let unreadCount = 0;
-        if (lastMessageText) {
-          const { count, error: countError } = await supabase
-            .from('messages')
-            .select('*', { count: 'exact', head: true })
-            .eq('conversation_id', orderId)
-            .eq('is_read', false)
-            .neq('sender_id', user.id);
-          
-          if (!countError) {
-            unreadCount = count || 0;
+      const ordersData = query.data || [];
+      if (ordersData.length === 0) {
+        setConversations([]);
+        setLoading(false);
+        return;
+      }
+
+      const orderIds = ordersData.map(o => o.id);
+
+      // Загружаем все последние сообщения и счетчики одним запросом вместо цикла
+      const { data: allMessages } = await supabase
+        .from('messages')
+        .select('conversation_id, content, image_url, created_at, is_read, sender_id')
+        .in('conversation_id', orderIds)
+        .order('created_at', { ascending: false });
+
+      // Группируем сообщения по order_id (conversation_id)
+      const messagesMap = {};
+      const unreadMap = {};
+
+      if (allMessages) {
+        allMessages.forEach(msg => {
+          if (!messagesMap[msg.conversation_id]) {
+            messagesMap[msg.conversation_id] = msg; // первое будет самым свежим из-за сортировки
           }
-        }
+          if (!msg.is_read && msg.sender_id !== user.id) {
+            unreadMap[msg.conversation_id] = (unreadMap[msg.conversation_id] || 0) + 1;
+          }
+        });
+      }
+      
+      const convsList = ordersData.map(order => {
+        const orderId = order.id;
+        const recentMsg = messagesMap[orderId];
+        
+        const lastMessageText = recentMsg?.content || (recentMsg?.image_url ? t('chat.photo') : '');
+        const lastMessageTime = recentMsg?.created_at;
+        const unreadCount = unreadMap[orderId] || 0;
         
         let titleName;
         let productImage = null;
@@ -226,7 +233,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           titleName = `${shopName}${productName ? ` — ${productName}` : ''}`;
         }
         
-        convsList.push({ 
+        return { 
           id: orderId,
           name: titleName,
           productImage,
@@ -235,7 +242,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           lastMessageTime,
           unreadCount
         });
-      }
+      });
       
       setConversations(convsList);
     } catch (err) {
