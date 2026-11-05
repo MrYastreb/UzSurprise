@@ -77,7 +77,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     } else {
       loadConversations();
     }
-  }, [user, conversationId, activeShop, isSellerMode]);
+  }, [user, conversationId]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -142,7 +142,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id, 
             shop_id,
             created_at, 
-            users(id, email, full_name),
             shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
           `)
@@ -155,7 +154,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id, 
             shop_id,
             created_at, 
-            users(id, email, full_name),
             shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
           `)
@@ -170,7 +168,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             buyer_id,
             created_at, 
             shops(id, name, owner_id),
-            users(id, email, full_name),
             order_items(products(name_ru, image_url))
           `)
           .eq('buyer_id', user.id)
@@ -183,6 +180,22 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         setConversations([]);
         setLoading(false);
         return;
+      }
+
+      // Отдельно подгружаем покупателей для заказов, чтобы избежать ошибок 400
+      const buyerIds = [...new Set(ordersData.map(o => o.buyer_id).filter(Boolean))];
+      let usersMap = {};
+      if (buyerIds.length > 0) {
+        const { data: usersData } = await supabase
+          .from('users')
+          .select('id, email, full_name, first_name, last_name')
+          .in('id', buyerIds);
+        
+        if (usersData) {
+          usersData.forEach(u => {
+            usersMap[u.id] = u;
+          });
+        }
       }
 
       const orderIds = ordersData.map(o => o.id);
@@ -215,7 +228,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         const lastMessageTime = recentMsg?.created_at;
         const unreadCount = unreadMap[orderId] || 0;
         
-        const buyerName = order.users?.full_name || order.users?.email || t('nav.buyer');
+        const orderUser = usersMap[order.buyer_id];
+        const buyerName = orderUser?.full_name || `${orderUser?.first_name || ''} ${orderUser?.last_name || ''}`.trim() || orderUser?.email || t('nav.buyer');
         const shopName = order.shops?.name || '';
         
         let productImage = null;
@@ -259,7 +273,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         .select(`
           id, buyer_id, shop_id,
           shops(name, owner_id),
-          users(email, full_name),
           order_items(products(name_ru, image_url))
         `)
         .eq('id', orderId)
@@ -269,11 +282,24 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         throw new Error('Заказ не найден');
       }
 
-      const buyerStr = orderData.users?.full_name || orderData.users?.email || t('nav.buyer');
+      // Загружаем данные покупателя отдельно
+      let buyerName = t('nav.buyer');
+      if (orderData.buyer_id) {
+        const { data: userData } = await supabase
+          .from('users')
+          .select('email, full_name, first_name, last_name')
+          .eq('id', orderData.buyer_id)
+          .maybeSingle();
+        
+        if (userData) {
+          buyerName = userData.full_name || `${userData.first_name || ''} ${userData.last_name || ''}`.trim() || userData.email || t('nav.buyer');
+        }
+      }
+
       const shopStr = orderData.shops?.name || t('nav.shops');
       const prodName = orderData.order_items?.[0]?.products?.name_ru || '';
       
-      const displayName = `${shopStr} / ${buyerStr}${prodName ? ` — ${prodName}` : ''}`;
+      const displayName = `${shopStr} / ${buyerName}${prodName ? ` — ${prodName}` : ''}`;
 
       setSelectedConversation({
         id: orderId,
