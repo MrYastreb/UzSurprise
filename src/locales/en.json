@@ -416,6 +416,7 @@
     "successMessage": "📧 Link sent to email! Check your inbox.",
     "errorMessage": "❌ Error: ",
     "googleError": "❌ Google login error: ",
+    "rateLimitError": "Email rate limit exceeded (maximum 2 per hour). Please wait 1 hour or sign in with Google.",
     "backHome": "← Back to home"
   },
   "orderPage": {

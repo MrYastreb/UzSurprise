@@ -416,6 +416,7 @@
     "successMessage": "📧 Havola emailga yuborildi! Poçtangizni tekşiring.",
     "errorMessage": "❌ Xatolik: ",
     "googleError": "❌ Google orqali kirişda xatolik: ",
+    "rateLimitError": "Xabarlar yuboriş limiti oşib ketdi (soatiga köpi bilan 2 ta). Iltimos, 1 soat kuting yoki Google orqali kiring.",
     "backHome": "← Boş sahifaga qaytiş"
   },
   "orderPage": {

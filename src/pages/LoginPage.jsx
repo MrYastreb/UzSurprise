@@ -9,6 +9,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
 
+  // Функция для перевода системных ошибок Supabase
+  const getLocalizedError = (errMessage) => {
+    if (!errMessage) return '';
+    const lower = errMessage.toLowerCase();
+    if (lower.includes('rate limit') || lower.includes('email rate limit exceeded')) {
+      return t('loginPage.rateLimitError');
+    }
+    return errMessage;
+  };
+
   // Вход через Email (Magic Link)
   const handleEmailLogin = async (e) => {
     e.preventDefault();
@@ -23,7 +33,7 @@ export default function LoginPage() {
       if (error) throw error;
       setMessage(t('loginPage.successMessage'));
     } catch (error) {
-      setMessage(t('loginPage.errorMessage') + error.message);
+      setMessage((t('loginPage.errorMessage') || 'Ошибка: ') + getLocalizedError(error.message));
     } finally {
       setLoading(false);
     }
@@ -41,7 +51,7 @@ export default function LoginPage() {
 
       if (error) throw error;
     } catch (error) {
-      setMessage(t('loginPage.googleError') + error.message);
+      setMessage((t('loginPage.googleError') || 'Ошибка Google: ') + getLocalizedError(error.message));
     }
   };
 
