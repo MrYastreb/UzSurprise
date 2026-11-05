@@ -249,9 +249,9 @@ export default function AdminPanel() {
                     </td>
                     <td style={{ padding: '12px' }}>{getStatusBadge(order.status)}</td>
                     <td style={{ padding: '12px' }}>
-                      {order.buyer_id && (
+                      {order.id && (
                         <button
-                          onClick={() => navigate(`/chat/${order.buyer_id}`)}
+                          onClick={() => navigate(`/chat/${order.id}`)}
                           style={{
                             padding: '6px 12px',
                             backgroundColor: '#2196f3',
