@@ -18,7 +18,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance' || (location.pathname.startsWith('/chat') && isAdminUser);
   const currentActiveRole = isAdminPage ? 'admin' : (isSellerMode ? 'seller' : 'buyer');
 
-  // Активные вкладки
   const isShopsActive = location.pathname === '/shops' || location.pathname === '/manage-shops';
   const isCatalogActive = location.pathname === '/' || location.pathname === '/catalog';
   const isFavoritesActive = location.pathname === '/favorites';
@@ -27,7 +26,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const isOrdersActive = location.pathname === '/my-orders';
   const isSellerOrdersActive = location.pathname === '/seller-orders';
 
-  // Цвета для активного состояния (бледно-голубой стиль)
   const activeBg = '#e3f2fd';
   const activeColor = '#0288d1';
 
@@ -65,7 +63,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
     }
   };
 
-  // ✅ МОБИЛЬНАЯ ВЕРСИЯ
+  // МОБИЛЬНАЯ ВЕРСИЯ
   if (isMobile) {
     return (
       <nav className="navigation" style={{
@@ -84,7 +82,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
           flexDirection: 'column',
           gap: '8px'
         }}>
-          {/* Логотип */}
           <Link to="/" style={{
             textDecoration: 'none',
             color: '#e91e63',
@@ -96,7 +93,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             Surprise
           </Link>
 
-          {/* Переключатель ролей (Админ / Покупатель / Продавец) */}
           {user && (
             <div style={{ 
               display: 'flex',
@@ -172,12 +168,10 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             </div>
           )}
 
-          {/* Переключатель языков */}
           <div style={{ display: 'flex', justifyContent: 'center', marginTop: '5px' }}>
             <LanguageSwitcher />
           </div>
 
-          {/* Магазины / Кошелек / Выход */}
           <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch' }}>
             <Link 
               to={isSellerMode ? "/manage-shops" : "/shops"}
@@ -260,7 +254,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             )}
           </div>
 
-          {/* Навигация каталога */}
           {!isAdminPage && (
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {!isSellerMode ? (
@@ -577,7 +570,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
     );
   }
 
-  // ✅ ДЕСКТОПНАЯ ВЕРСИЯ
+  // ДЕСКТОПНАЯ ВЕРСИЯ
   return (
     <nav className="navigation" style={{
       backgroundColor: 'white',
@@ -819,7 +812,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
               backgroundColor: '#f1f3f5', 
               borderRadius: '25px', 
               padding: '4px', 
-512              border: '1px solid #e0e0e0',
+              border: '1px solid #e0e0e0',
               whiteSpace: 'nowrap',
               gap: '4px'
             }}>
