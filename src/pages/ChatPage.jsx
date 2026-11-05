@@ -40,7 +40,7 @@ const showBrowserNotification = (title, body) => {
 
 export default function ChatPage({ user, activeShop, isSellerMode }) {
   const { t } = useTranslation();
-  const { conversationId } = useParams(); // Здесь теперь хранится ID заказа (order_id)
+  const { conversationId } = useParams();
   const navigate = useNavigate();
   const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -85,7 +85,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     }
   }, [user, conversationId, activeShop, isSellerMode]);
 
-  // Real-time подписка на новые сообщения для конкретного заказа (диалога)
+  // Real-time подписка на новые сообщения для конкретного заказа
   useEffect(() => {
     if (!conversationId) return;
     
@@ -137,7 +137,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     };
   }, [conversationId, user.id, t]);
 
-  // Функция загрузки списка диалогов (каждый заказ — отдельный диалог по конкретному товару и магазину)
+  // Функция загрузки списка диалогов с защитой от ложных счетчиков
   const loadConversations = async () => {
     setLoading(true);
     try {
@@ -175,9 +175,9 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const convsList = [];
       
       for (const order of query.data || []) {
-        // Уникальный идентификатор диалога — это ID самого заказа (order_id)
         const orderId = order.id;
         
+        // Получаем последнее сообщение для этого заказа
         const { data: recentMessages } = await supabase
           .from('messages')
           .select('*')
@@ -185,16 +185,22 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           .order('created_at', { ascending: false })
           .limit(1);
         
-        let unreadCount = 0;
-        const { count, error: countError } = await supabase
-          .from('messages')
-          .select('*', { count: 'exact', head: true })
-          .eq('conversation_id', orderId)
-          .eq('is_read', false)
-          .neq('sender_id', user.id);
+        const lastMessageText = recentMessages?.[0]?.content || (recentMessages?.[0]?.image_url ? t('chat.photo') : '');
+        const lastMessageTime = recentMessages?.[0]?.created_at;
         
-        if (!countError) {
-          unreadCount = count || 0;
+        // Считаем непрочитанные ТОЛЬКО если в диалоге реально есть сообщения
+        let unreadCount = 0;
+        if (lastMessageText) {
+          const { count, error: countError } = await supabase
+            .from('messages')
+            .select('*', { count: 'exact', head: true })
+            .eq('conversation_id', orderId)
+            .eq('is_read', false)
+            .neq('sender_id', user.id);
+          
+          if (!countError) {
+            unreadCount = count || 0;
+          }
         }
         
         let titleName;
@@ -220,15 +226,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           titleName = `${shopName}${productName ? ` — ${productName}` : ''}`;
         }
         
-        const lastMessage = recentMessages?.[0]?.content || (recentMessages?.[0]?.image_url ? t('chat.photo') : '');
-        const lastMessageTime = recentMessages?.[0]?.created_at;
-        
         convsList.push({ 
-          id: orderId, // Передаем ID заказа как ID чата
+          id: orderId,
           name: titleName,
           productImage,
           productName,
-          lastMessage,
+          lastMessage: lastMessageText,
           lastMessageTime,
           unreadCount
         });
@@ -242,11 +245,10 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     }
   };
 
-  // Функция загрузки конкретного диалога по orderId
+  // Функция загрузки конкретного диалога
   const loadConversation = async (orderId) => {
     setLoading(true);
     try {
-      // Получаем информацию о заказе, магазине и товаре
       const { data: orderData, error: orderError } = await supabase
         .from('orders')
         .select(`
@@ -281,7 +283,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId: orderData.shops?.owner_id
       });
       
-      // Загружаем сообщения, привязанные именно к этому orderId
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
@@ -315,7 +316,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const recipientId = isSellerMode ? selectedConversation.buyerId : selectedConversation.ownerId;
       
       const msgData = {
-        conversation_id: selectedConversation.id, // Привязываем к orderId
+        conversation_id: selectedConversation.id,
         sender_id: user.id,
         recipient_id: recipientId,
         content: newMessage.trim(),
@@ -575,7 +576,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
                   />
                 )}
                 
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ flex: 1, minWidth: '0' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                     <div style={{ fontWeight: '600', fontSize: '1rem', color: '#333' }}>
                       {conv.name}
