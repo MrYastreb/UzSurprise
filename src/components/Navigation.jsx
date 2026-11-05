@@ -14,7 +14,8 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const [logoutError, setLogoutError] = useState(null);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
-  const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance';
+  const isAdminUser = user?.role === 'owner' || user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com';
+  const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance' || (location.pathname.startsWith('/chat') && isAdminUser);
   const currentActiveRole = isAdminPage ? 'admin' : (isSellerMode ? 'seller' : 'buyer');
 
   // Активные вкладки
@@ -95,27 +96,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             Surprise
           </Link>
 
-          {/* Кнопка Админ */}
-          {(user?.role === 'owner' || user?.role === 'admin') && (
-            <Link 
-              to="/admin" 
-              style={{
-                textDecoration: 'none',
-                fontWeight: 'bold',
-                padding: '10px',
-                borderRadius: '8px',
-                fontSize: '0.85rem',
-                backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : '#f1f3f5',
-                color: currentActiveRole === 'admin' ? 'white' : '#333',
-                textAlign: 'center',
-                display: 'block'
-              }}
-            >
-              👑 {t('nav.admin')}
-            </Link>
-          )}
-
-          {/* Переключатель Покупатель/Продавец */}
+          {/* Переключатель ролей (Админ / Покупатель / Продавец) */}
           {user && (
             <div style={{ 
               display: 'flex',
@@ -123,8 +104,29 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
               borderRadius: '25px', 
               padding: '4px', 
               border: '1px solid #e0e0e0',
-              width: '100%'
+              width: '100%',
+              gap: '4px'
             }}>
+              {isAdminUser && (
+                <button 
+                  onClick={() => navigate('/admin')}
+                  style={{
+                    flex: 1,
+                    padding: '10px 8px',
+                    border: 'none',
+                    borderRadius: '20px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: '0.8rem',
+                    backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : 'transparent',
+                    color: currentActiveRole === 'admin' ? 'white' : '#333',
+                    boxShadow: currentActiveRole === 'admin' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  👑 Админ
+                </button>
+              )}
               <button 
                 onClick={() => {
                   setIsSellerMode(false);
@@ -132,12 +134,12 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 }}
                 style={{
                   flex: 1,
-                  padding: '10px 12px',
+                  padding: '10px 8px',
                   border: 'none',
                   borderRadius: '20px',
                   cursor: 'pointer',
                   fontWeight: 600,
-                  fontSize: '0.85rem',
+                  fontSize: '0.8rem',
                   backgroundColor: currentActiveRole === 'buyer' ? '#e91e63' : 'transparent',
                   color: currentActiveRole === 'buyer' ? 'white' : '#333',
                   boxShadow: currentActiveRole === 'buyer' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
@@ -153,12 +155,12 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 }}
                 style={{
                   flex: 1,
-                  padding: '10px 12px',
+                  padding: '10px 8px',
                   border: 'none',
                   borderRadius: '20px',
                   cursor: 'pointer',
                   fontWeight: 600,
-                  fontSize: '0.85rem',
+                  fontSize: '0.8rem',
                   backgroundColor: currentActiveRole === 'seller' ? '#4caf50' : 'transparent',
                   color: currentActiveRole === 'seller' ? 'white' : '#333',
                   boxShadow: currentActiveRole === 'seller' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
@@ -768,26 +770,6 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             </>
           )}
 
-          {(user?.role === 'owner' || user?.role === 'admin') && (
-            <Link 
-              to="/admin" 
-              style={{
-                textDecoration: 'none',
-                fontWeight: 'bold',
-                padding: '6px 12px',
-                borderRadius: '8px',
-                whiteSpace: 'nowrap',
-                fontSize: '0.9rem',
-                backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : 'transparent',
-                color: currentActiveRole === 'admin' ? 'white' : '#333',
-                border: currentActiveRole === 'admin' ? '2px solid #d32f2f' : '2px solid transparent',
-                cursor: 'pointer'
-              }}
-            >
-              👑 {t('nav.admin')}
-            </Link>
-          )}
-
           {user && user.isSeller && isSellerMode && !isAdminPage && (
             <div style={{ position: 'relative' }}>
               <button 
@@ -829,6 +811,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             </div>
           )}
 
+          {/* Переключатель ролей (Админ / Покупатель / Продавец) */}
           {user && (
             <div style={{ 
               display: 'flex',
@@ -836,9 +819,29 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
               backgroundColor: '#f1f3f5', 
               borderRadius: '25px', 
               padding: '4px', 
-              border: '1px solid #e0e0e0',
-              whiteSpace: 'nowrap'
+512              border: '1px solid #e0e0e0',
+              whiteSpace: 'nowrap',
+              gap: '4px'
             }}>
+              {isAdminUser && (
+                <button 
+                  onClick={() => navigate('/admin')}
+                  style={{
+                    padding: '6px 10px',
+                    border: 'none',
+                    borderRadius: '20px',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                    fontSize: '0.8rem',
+                    backgroundColor: currentActiveRole === 'admin' ? '#d32f2f' : '#f0f0f0',
+                    color: currentActiveRole === 'admin' ? 'white' : '#333',
+                    boxShadow: currentActiveRole === 'admin' ? '0 2px 4px rgba(0,0,0,0.1)' : 'none',
+                    transition: 'all 0.2s'
+                  }}
+                >
+                  👑 Админ
+                </button>
+              )}
               <button 
                 onClick={() => {
                   setIsSellerMode(false);
