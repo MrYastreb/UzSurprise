@@ -40,7 +40,7 @@ const showBrowserNotification = (title, body) => {
 
 export default function ChatPage({ user, activeShop, isSellerMode }) {
   const { t } = useTranslation();
-  const { conversationId } = useParams();
+  const { conversationId } = useParams(); // Здесь теперь хранится ID заказа (order_id)
   const navigate = useNavigate();
   const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -58,7 +58,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     if ('Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().then(permission => {
         setNotificationPermission(permission);
-        console.log('Разрешение на уведомления:', permission);
       });
     } else if ('Notification' in window) {
       setNotificationPermission(Notification.permission);
@@ -86,25 +85,21 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     }
   }, [user, conversationId, activeShop, isSellerMode]);
 
-  // Real-time подписка на новые и обновленные сообщения (для галочек статуса)
+  // Real-time подписка на новые сообщения для конкретного заказа (диалога)
   useEffect(() => {
     if (!conversationId) return;
     
-    const listenConversationId = isSellerMode ? conversationId : user.id;
-    
     const channel = supabase
-      .channel(`chat:${listenConversationId}`)
+      .channel(`chat:order:${conversationId}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `conversation_id=eq.${listenConversationId}`
+          filter: `conversation_id=eq.${conversationId}`
         },
         (payload) => {
-          console.log('📩 Новое сообщение получено через Realtime:', payload.new);
-          
           setMessages(prev => {
             if (prev.some(msg => msg.id === payload.new.id)) {
               return prev;
@@ -114,7 +109,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           
           if (payload.new.sender_id !== user.id) {
             playMessageSound();
-            
             if (document.hidden) {
               showBrowserNotification(
                 t('chat.newNotification'),
@@ -130,24 +124,20 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           event: 'UPDATE',
           schema: 'public',
           table: 'messages',
-          filter: `conversation_id=eq.${listenConversationId}`
+          filter: `conversation_id=eq.${conversationId}`
         },
         (payload) => {
-          console.log('🔄 Статус сообщения обновлен (прочитано):', payload.new);
           setMessages(prev => prev.map(msg => msg.id === payload.new.id ? payload.new : msg));
         }
       )
-      .subscribe((status) => {
-        console.log('🟢 Статус подписки на сообщения:', status);
-      });
+      .subscribe();
 
     return () => {
-      console.log('🔴 Отписка от канала сообщений');
       supabase.removeChannel(channel);
     };
-  }, [conversationId, user.id, isSellerMode, t]);
+  }, [conversationId, user.id, t]);
 
-  // Функция загрузки списка диалогов с корректным подсчетом счетчиков
+  // Функция загрузки списка диалогов (каждый заказ — отдельный диалог по конкретному товару и магазину)
   const loadConversations = async () => {
     setLoading(true);
     try {
@@ -158,6 +148,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           .select(`
             id, 
             buyer_id, 
+            shop_id,
             created_at, 
             users(id, email, first_name, last_name),
             order_items(products(name_ru, image_url))
@@ -170,6 +161,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           .select(`
             id, 
             shop_id, 
+            buyer_id,
             created_at, 
             shops(id, name, owner_id),
             order_items(products(name_ru, image_url))
@@ -180,72 +172,69 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       
       if (query.error) throw query.error;
       
-      const uniqueConversations = [];
-      const seen = new Set();
+      const convsList = [];
       
       for (const order of query.data || []) {
-        const key = isSellerMode ? order.buyer_id : order.shop_id;
+        // Уникальный идентификатор диалога — это ID самого заказа (order_id)
+        const orderId = order.id;
         
-        if (!seen.has(key) && key) {
-          seen.add(key);
-          
-          const messagesConversationId = isSellerMode ? order.buyer_id : user.id;
-          
-          const { data: recentMessages } = await supabase
-            .from('messages')
-            .select('*')
-            .eq('conversation_id', messagesConversationId)
-            .order('created_at', { ascending: false })
-            .limit(1);
-          
-          let unreadCount = 0;
-          if (messagesConversationId) {
-            const { count, error: countError } = await supabase
-              .from('messages')
-              .select('*', { count: 'exact', head: true })
-              .eq('conversation_id', messagesConversationId)
-              .eq('is_read', false)
-              .neq('sender_id', user.id);
-            
-            if (!countError) {
-              unreadCount = count || 0;
-            }
-          }
-          
-          let userName;
-          let productImage = null;
-          let productName = null;
-          
-          if (isSellerMode) {
-            const firstName = order.users?.first_name || '';
-            const lastName = order.users?.last_name || '';
-            userName = `${firstName} ${lastName}`.trim() || order.users?.email || t('nav.buyer');
-            
-            if (order.order_items && order.order_items[0]?.products) {
-              productImage = order.order_items[0].products.image_url;
-              productName = order.order_items[0].products.name_ru;
-            }
-          } else {
-            userName = order.shops?.name || t('nav.shops');
-          }
-          
-          const lastMessage = recentMessages?.[0]?.content || (recentMessages?.[0]?.image_url ? t('chat.photo') : '');
-          const lastMessageTime = recentMessages?.[0]?.created_at;
-          
-          uniqueConversations.push({ 
-            id: key, 
-            name: userName,
-            productImage,
-            productName,
-            lastMessage,
-            lastMessageTime,
-            unreadCount: unreadCount,
-            orderId: order.id
-          });
+        const { data: recentMessages } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('conversation_id', orderId)
+          .order('created_at', { ascending: false })
+          .limit(1);
+        
+        let unreadCount = 0;
+        const { count, error: countError } = await supabase
+          .from('messages')
+          .select('*', { count: 'exact', head: true })
+          .eq('conversation_id', orderId)
+          .eq('is_read', false)
+          .neq('sender_id', user.id);
+        
+        if (!countError) {
+          unreadCount = count || 0;
         }
+        
+        let titleName;
+        let productImage = null;
+        let productName = null;
+        
+        if (isSellerMode) {
+          const firstName = order.users?.first_name || '';
+          const lastName = order.users?.last_name || '';
+          const buyerName = `${firstName} ${lastName}`.trim() || order.users?.email || t('nav.buyer');
+          
+          if (order.order_items && order.order_items[0]?.products) {
+            productImage = order.order_items[0].products.image_url;
+            productName = order.order_items[0].products.name_ru;
+          }
+          titleName = `${buyerName} (${productName || 'Заказ'})`;
+        } else {
+          const shopName = order.shops?.name || t('nav.shops');
+          if (order.order_items && order.order_items[0]?.products) {
+            productImage = order.order_items[0].products.image_url;
+            productName = order.order_items[0].products.name_ru;
+          }
+          titleName = `${shopName}${productName ? ` — ${productName}` : ''}`;
+        }
+        
+        const lastMessage = recentMessages?.[0]?.content || (recentMessages?.[0]?.image_url ? t('chat.photo') : '');
+        const lastMessageTime = recentMessages?.[0]?.created_at;
+        
+        convsList.push({ 
+          id: orderId, // Передаем ID заказа как ID чата
+          name: titleName,
+          productImage,
+          productName,
+          lastMessage,
+          lastMessageTime,
+          unreadCount
+        });
       }
       
-      setConversations(uniqueConversations);
+      setConversations(convsList);
     } catch (err) {
       console.error('Ошибка загрузки диалогов:', err);
     } finally {
@@ -253,59 +242,60 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     }
   };
 
-  // Функция загрузки конкретного диалога
-  const loadConversation = async (convId) => {
+  // Функция загрузки конкретного диалога по orderId
+  const loadConversation = async (orderId) => {
     setLoading(true);
     try {
-      let conversationData;
-      let messagesConversationId;
-      
-      if (isSellerMode && activeShop) {
-        const { data } = await supabase
-          .from('orders')
-          .select(`buyer_id, users(email, first_name, last_name)`)
-          .eq('shop_id', activeShop.id)
-          .eq('buyer_id', convId)
-          .limit(1)
-          .single();
-        
-        if (data) {
-          const fullName = `${data.users?.first_name || ''} ${data.users?.last_name || ''}`.trim();
-          conversationData = { id: convId, name: fullName || data.users?.email || t('nav.buyer') };
-        }
-        
-        messagesConversationId = convId;
-        
-      } else {
-        const { data } = await supabase
-          .from('shops')
-          .select('name')
-          .eq('id', convId)
-          .single();
-        
-        if (data) {
-          conversationData = { id: convId, name: data.name || t('nav.shops') };
-        }
-        
-        messagesConversationId = user.id;
+      // Получаем информацию о заказе, магазине и товаре
+      const { data: orderData, error: orderError } = await supabase
+        .from('orders')
+        .select(`
+          id, buyer_id, shop_id,
+          shops(name, owner_id),
+          users(email, first_name, last_name),
+          order_items(products(name_ru, image_url))
+        `)
+        .eq('id', orderId)
+        .single();
+
+      if (orderError || !orderData) {
+        throw new Error('Заказ не найден');
       }
+
+      let displayName = '';
+      if (isSellerMode) {
+        const fullName = `${orderData.users?.first_name || ''} ${orderData.users?.last_name || ''}`.trim();
+        const buyerStr = fullName || orderData.users?.email || t('nav.buyer');
+        const prodName = orderData.order_items?.[0]?.products?.name_ru || '';
+        displayName = `${buyerStr}${prodName ? ` — ${prodName}` : ''}`;
+      } else {
+        const shopStr = orderData.shops?.name || t('nav.shops');
+        const prodName = orderData.order_items?.[0]?.products?.name_ru || '';
+        displayName = `${shopStr}${prodName ? ` — ${prodName}` : ''}`;
+      }
+
+      setSelectedConversation({
+        id: orderId,
+        name: displayName,
+        buyerId: orderData.buyer_id,
+        ownerId: orderData.shops?.owner_id
+      });
       
-      if (conversationData) setSelectedConversation(conversationData);
-      
+      // Загружаем сообщения, привязанные именно к этому orderId
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
-        .eq('conversation_id', messagesConversationId)
+        .eq('conversation_id', orderId)
         .order('created_at', { ascending: true });
       
       if (msgsError) console.error('Ошибка загрузки сообщений:', msgsError);
       else setMessages(msgsData || []);
 
-      // Помечаем как прочитанные входящие сообщения
+      // Помечаем сообщения как прочитанные
       await supabase
         .from('messages')
         .update({ is_read: true })
-        .eq('conversation_id', messagesConversationId)
+        .eq('conversation_id', orderId)
         .eq('is_read', false)
         .neq('sender_id', user.id);
 
@@ -322,22 +312,10 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const handleSend = async (imageUrl = null) => {
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
-      let recipientId, chatId;
-      if (isSellerMode) {
-        recipientId = selectedConversation.id;
-        chatId = selectedConversation.id;
-      } else {
-        const { data: shopData } = await supabase
-          .from('shops')
-          .select('owner_id')
-          .eq('id', selectedConversation.id)
-          .single();
-        recipientId = shopData?.owner_id;
-        chatId = user.id;
-      }
+      const recipientId = isSellerMode ? selectedConversation.buyerId : selectedConversation.ownerId;
       
       const msgData = {
-        conversation_id: chatId,
+        conversation_id: selectedConversation.id, // Привязываем к orderId
         sender_id: user.id,
         recipient_id: recipientId,
         content: newMessage.trim(),
@@ -420,7 +398,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         >
           {t('chat.backToList')}
         </button>
-        <h2 style={{ marginBottom: '10px' }}>{t('nav.chat')}: {selectedConversation.name}</h2>
+        <h2 style={{ marginBottom: '10px', fontSize: '1.2rem' }}>💬 {selectedConversation.name}</h2>
         
         {notificationPermission === 'denied' && (
           <div style={{ padding: '8px', backgroundColor: '#fff3cd', borderRadius: '4px', marginBottom: '10px', fontSize: '0.85rem' }}>
@@ -617,19 +595,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
                       </div>
                     )}
                   </div>
-                  
-                  {conv.productName && (
-                    <div style={{ 
-                      color: '#666', 
-                      fontSize: '0.85rem', 
-                      marginBottom: '4px', 
-                      whiteSpace: 'nowrap', 
-                      overflow: 'hidden', 
-                      textOverflow: 'ellipsis' 
-                    }}>
-                      🛍️ {conv.productName}
-                    </div>
-                  )}
                   
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ 
