@@ -194,7 +194,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       if (allMessages) {
         allMessages.forEach(msg => {
           if (!messagesMap[msg.conversation_id]) {
-            messagesMap[msg.conversation_id] = msg; // первое будет самым свежим из-за сортировки
+            messagesMap[msg.conversation_id] = msg;
           }
           if (!msg.is_read && msg.sender_id !== user.id) {
             unreadMap[msg.conversation_id] = (unreadMap[msg.conversation_id] || 0) + 1;
@@ -240,8 +240,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           productName,
           lastMessage: lastMessageText,
           lastMessageTime,
-          unreadCount
-        });
+          unreadCount,
+        };
       });
       
       setConversations(convsList);
