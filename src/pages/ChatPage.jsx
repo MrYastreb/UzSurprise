@@ -306,6 +306,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId: orderData.shops?.owner_id
       });
       
+      // ИСПОЛЬЗУЕМ conversation_id вместо order_id
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
