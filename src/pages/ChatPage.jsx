@@ -339,7 +339,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   };
 
   const handleSend = async (imageUrl = null) => {
-    if (isAdminUser) return; // Админ не может отправлять сообщения
+    if (isAdminUser) return;
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
       let recipientId = selectedConversation.buyerId;
@@ -450,7 +450,9 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           backgroundColor: '#fafafa'
         }}>
           {uniqueMessages.length === 0 ? (
-            <p style={{ color: '#999', textAlign: 'center', padding: '40px' }}>{t('chat.noMessages')}</p>
+            <p style={{ color: '#999', textAlign: 'center', padding: '40px' }}>
+              {isAdminUser ? 'В этом чате пока нет сообщений.' : t('chat.noMessages')}
+            </p>
           ) : (
             uniqueMessages.map(msg => {
               const isMe = msg.sender_id === user.id;
@@ -518,7 +520,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           <div ref={messagesEndRef} />
         </div>
         
-        {/* Панель отправки сообщений скрыта для админа */}
         {isAdminUser ? (
           <div style={{ 
             padding: '12px', 
