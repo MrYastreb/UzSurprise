@@ -199,7 +199,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       const orderIds = ordersData.map(o => o.id);
 
-      // Загружаем сообщения строго по списку ID заказов (conversation_id)
       const { data: allMessages } = await supabase
         .from('messages')
         .select('conversation_id, sender_id, recipient_id, content, image_url, created_at, is_read')
@@ -314,7 +313,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId
       });
       
-      // Загружаем сообщения строго по conversation_id текущего заказа (без подмешивания других заказов)
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
@@ -324,7 +322,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       if (msgsError) console.error('Ошибка загрузки сообщений:', msgsError);
       setMessages(msgsData || []);
 
-      // Администратор никогда не меняет статус чужих сообщений на прочитано
       if (!isAdminUser) {
         await supabase
           .from('messages')
@@ -342,17 +339,16 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   };
 
   const handleSend = async (imageUrl = null) => {
+    if (isAdminUser) return; // Админ не может отправлять сообщения
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
       let recipientId = selectedConversation.buyerId;
-      if (isAdminUser && user.id === selectedConversation.buyerId) {
-        recipientId = selectedConversation.ownerId;
-      } else if (!isAdminUser) {
+      if (!isAdminUser) {
         recipientId = isSellerMode ? selectedConversation.buyerId : selectedConversation.ownerId;
       }
       
       const msgData = {
-        conversation_id: selectedConversation.id, // Жестко привязывается к ID текущего заказа
+        conversation_id: selectedConversation.id,
         sender_id: user.id,
         recipient_id: recipientId,
         content: newMessage.trim(),
@@ -384,6 +380,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   };
 
   const handleFileUpload = async (e) => {
+    if (isAdminUser) return;
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
@@ -521,52 +518,67 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           <div ref={messagesEndRef} />
         </div>
         
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <input
-            type="text"
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-            placeholder={t('chat.writeMessage')}
-            style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem' }}
-          />
-          <input 
-            type="file" 
-            accept="image/*" 
-            ref={fileInputRef}
-            style={{ display: 'none' }}
-            onChange={handleFileUpload}
-          />
-          <button 
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            style={{
-              padding: '12px',
-              backgroundColor: uploading ? '#ccc' : '#f0f0f0',
-              border: '1px solid #ddd',
-              borderRadius: '8px',
-              cursor: uploading ? 'not-allowed' : 'pointer',
-              fontSize: '1.2rem'
-            }}
-            title="Отправить фото"
-          >
-            {uploading ? '⏳' : '📷'}
-          </button>
-          <button 
-            onClick={() => handleSend()}
-            disabled={!newMessage.trim() && !uploading}
-            style={{
-              padding: '12px 20px',
-              backgroundColor: newMessage.trim() ? '#e91e63' : '#ccc',
-              color: 'white',
-              border: 'none',
-              borderRadius: '8px',
-              cursor: newMessage.trim() ? 'pointer' : 'not-allowed'
-            }}
-          >
-            {t('chat.send')}
-          </button>
-        </div>
+        {/* Панель отправки сообщений скрыта для админа */}
+        {isAdminUser ? (
+          <div style={{ 
+            padding: '12px', 
+            backgroundColor: '#f1f3f5', 
+            borderRadius: '8px', 
+            textAlign: 'center', 
+            color: '#6c757d', 
+            fontSize: '0.9rem',
+            border: '1px solid #dee2e6'
+          }}>
+            🔒 Режим просмотра администратора (отправка сообщений недоступна)
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <input
+              type="text"
+              value={newMessage}
+              onChange={(e) => setNewMessage(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleSend()}
+              placeholder={t('chat.writeMessage')}
+              style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem' }}
+            />
+            <input 
+              type="file" 
+              accept="image/*" 
+              ref={fileInputRef}
+              style={{ display: 'none' }}
+              onChange={handleFileUpload}
+            />
+            <button 
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              style={{
+                padding: '12px',
+                backgroundColor: uploading ? '#ccc' : '#f0f0f0',
+                border: '1px solid #ddd',
+                borderRadius: '8px',
+                cursor: uploading ? 'not-allowed' : 'pointer',
+                fontSize: '1.2rem'
+              }}
+              title="Отправить фото"
+            >
+              {uploading ? '⏳' : '📷'}
+            </button>
+            <button 
+              onClick={() => handleSend()}
+              disabled={!newMessage.trim() && !uploading}
+              style={{
+                padding: '12px 20px',
+                backgroundColor: newMessage.trim() ? '#e91e63' : '#ccc',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: newMessage.trim() ? 'pointer' : 'not-allowed'
+              }}
+            >
+              {t('chat.send')}
+            </button>
+          </div>
+        )}
       </div>
     );
   }
