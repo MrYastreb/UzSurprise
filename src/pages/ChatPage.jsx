@@ -89,7 +89,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         {
           event: 'INSERT',
           schema: 'public',
-          table: 'messages'
+          table: 'messages',
+          filter: `conversation_id=eq.${conversationId}`
         },
         (payload) => {
           setMessages(prev => {
@@ -115,7 +116,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         {
           event: 'UPDATE',
           schema: 'public',
-          table: 'messages'
+          table: 'messages',
+          filter: `conversation_id=eq.${conversationId}`
         },
         (payload) => {
           setMessages(prev => prev.map(msg => msg.id === payload.new.id ? payload.new : msg));
@@ -195,9 +197,13 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }
       }
 
+      const orderIds = ordersData.map(o => o.id);
+
+      // Загружаем сообщения строго по списку ID заказов (conversation_id)
       const { data: allMessages } = await supabase
         .from('messages')
         .select('conversation_id, sender_id, recipient_id, content, image_url, created_at, is_read')
+        .in('conversation_id', orderIds)
         .order('created_at', { ascending: false });
 
       const messagesMap = {};
@@ -219,22 +225,13 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       
       const convsList = ordersData.map(order => {
         const orderId = order.id;
-        const buyerId = order.buyer_id;
-        const ownerId = order.shops?.owner_id;
-
-        let recentMsg = messagesMap[orderId];
-        if (!recentMsg && buyerId && ownerId) {
-          recentMsg = allMessages?.find(m => 
-            (m.sender_id === buyerId && m.recipient_id === ownerId) || 
-            (m.sender_id === ownerId && m.recipient_id === buyerId)
-          );
-        }
+        const recentMsg = messagesMap[orderId];
         
         const lastMessageText = recentMsg?.content || (recentMsg?.image_url ? t('chat.photo') : '');
         const lastMessageTime = recentMsg?.created_at;
-        const unreadCount = unreadMap[orderId] || (recentMsg && !recentMsg.is_read && recentMsg.sender_id !== user.id ? 1 : 0);
+        const unreadCount = unreadMap[orderId] || 0;
         
-        const orderUser = usersMap[buyerId];
+        const orderUser = usersMap[order.buyer_id];
         const buyerName = `${orderUser?.first_name || ''} ${orderUser?.last_name || ''}`.trim() || orderUser?.email || t('nav.buyer');
         const shopName = order.shops?.name || '';
         
@@ -255,8 +252,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         return { 
           id: orderId,
           name: titleName,
-          buyerId,
-          ownerId,
+          buyerId: order.buyer_id,
+          ownerId: order.shops?.owner_id,
           productImage,
           productName,
           lastMessage: lastMessageText,
@@ -317,41 +314,14 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId
       });
       
-      let { data: msgsData } = await supabase
+      // Загружаем сообщения строго по conversation_id текущего заказа (без подмешивания других заказов)
+      const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
         .eq('conversation_id', orderId)
         .order('created_at', { ascending: true });
-
-      if (!msgsData || msgsData.length === 0) {
-        if (buyerId && ownerId) {
-          const { data: directMsgs } = await supabase
-            .from('messages')
-            .select('*')
-            .or(`and(sender_id.eq.${buyerId},recipient_id.eq.${ownerId}),and(sender_id.eq.${ownerId},recipient_id.eq.${buyerId})`)
-            .order('created_at', { ascending: true });
-          
-          if (directMsgs && directMsgs.length > 0) {
-            msgsData = directMsgs;
-          }
-        }
-      }
-
-      if (!msgsData || msgsData.length === 0) {
-        const { data: allTableMsgs } = await supabase
-          .from('messages')
-          .select('*')
-          .order('created_at', { ascending: true })
-          .limit(50);
-        
-        if (allTableMsgs && allTableMsgs.length > 0) {
-          msgsData = allTableMsgs.filter(m => 
-            m.sender_id === buyerId || m.recipient_id === buyerId || 
-            m.sender_id === ownerId || m.recipient_id === ownerId
-          );
-        }
-      }
       
+      if (msgsError) console.error('Ошибка загрузки сообщений:', msgsError);
       setMessages(msgsData || []);
 
       // Администратор никогда не меняет статус чужих сообщений на прочитано
@@ -382,7 +352,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       }
       
       const msgData = {
-        conversation_id: selectedConversation.id,
+        conversation_id: selectedConversation.id, // Жестко привязывается к ID текущего заказа
         sender_id: user.id,
         recipient_id: recipientId,
         content: newMessage.trim(),
