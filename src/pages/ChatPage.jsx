@@ -195,7 +195,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }
       }
 
-      // Загружаем все сообщения для сопоставления
       const { data: allMessages } = await supabase
         .from('messages')
         .select('conversation_id, sender_id, recipient_id, content, image_url, created_at, is_read')
@@ -223,7 +222,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         const buyerId = order.buyer_id;
         const ownerId = order.shops?.owner_id;
 
-        // Ищем сообщение либо по ID заказа, либо по ID участников (buyer_id / owner_id)
         let recentMsg = messagesMap[orderId];
         if (!recentMsg && buyerId && ownerId) {
           recentMsg = allMessages?.find(m => 
@@ -319,14 +317,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId
       });
       
-      // 1. Пробуем загрузить по conversation_id = orderId
       let { data: msgsData } = await supabase
         .from('messages')
         .select('*')
         .eq('conversation_id', orderId)
         .order('created_at', { ascending: true });
 
-      // 2. Если пусто, загружаем по участникам (покупатель <-> владелец магазина)
       if (!msgsData || msgsData.length === 0) {
         if (buyerId && ownerId) {
           const { data: directMsgs } = await supabase
@@ -340,9 +336,25 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           }
         }
       }
+
+      if (!msgsData || msgsData.length === 0) {
+        const { data: allTableMsgs } = await supabase
+          .from('messages')
+          .select('*')
+          .order('created_at', { ascending: true })
+          .limit(50);
+        
+        if (allTableMsgs && allTableMsgs.length > 0) {
+          msgsData = allTableMsgs.filter(m => 
+            m.sender_id === buyerId || m.recipient_id === buyerId || 
+            m.sender_id === ownerId || m.recipient_id === ownerId
+          );
+        }
+      }
       
       setMessages(msgsData || []);
 
+      // Администратор никогда не меняет статус чужих сообщений на прочитано
       if (!isAdminUser) {
         await supabase
           .from('messages')
