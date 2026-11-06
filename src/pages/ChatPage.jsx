@@ -185,7 +185,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const buyerIds = [...new Set(ordersData.map(o => o.buyer_id).filter(Boolean))];
       let usersMap = {};
       if (buyerIds.length > 0) {
-        // Убрано несуществующее поле full_name, используются first_name, last_name, email
         const { data: usersData } = await supabase
           .from('users')
           .select('id, email, first_name, last_name')
@@ -284,7 +283,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       let buyerName = t('nav.buyer');
       if (orderData.buyer_id) {
-        // Убрано несуществующее поле full_name
         const { data: userData } = await supabase
           .from('users')
           .select('email, first_name, last_name')
