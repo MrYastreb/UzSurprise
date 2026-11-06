@@ -199,10 +199,11 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       const orderIds = ordersData.map(o => o.id);
 
+      // Безопасная загрузка сообщений без сложных .or() фильтров
       const { data: allMessages } = await supabase
         .from('messages')
-        .select('conversation_id, order_id, content, image_url, created_at, is_read, sender_id')
-        .or(`conversation_id.in.(${orderIds.join(',')}),order_id.in.(${orderIds.join(',')})`)
+        .select('conversation_id, content, image_url, created_at, is_read, sender_id')
+        .in('conversation_id', orderIds)
         .order('created_at', { ascending: false });
 
       const messagesMap = {};
@@ -210,13 +211,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       if (allMessages) {
         allMessages.forEach(msg => {
-          const convKey = msg.conversation_id || msg.order_id;
-          if (convKey) {
-            if (!messagesMap[convKey]) {
-              messagesMap[convKey] = msg;
+          if (msg.conversation_id) {
+            if (!messagesMap[msg.conversation_id]) {
+              messagesMap[msg.conversation_id] = msg;
             }
             if (!msg.is_read && msg.sender_id !== user.id) {
-              unreadMap[convKey] = (unreadMap[convKey] || 0) + 1;
+              unreadMap[msg.conversation_id] = (unreadMap[msg.conversation_id] || 0) + 1;
             }
           }
         });
@@ -309,24 +309,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId: orderData.shops?.owner_id
       });
       
-      // Загружаем сообщения: пробуем сначала по conversation_id, затем по order_id
-      let { data: msgsData, error: msgsError } = await supabase
+      // Загрузка сообщений по conversation_id
+      const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
         .eq('conversation_id', orderId)
         .order('created_at', { ascending: true });
-
-      if (!msgsData || msgsData.length === 0) {
-        const { data: fallbackMsgs } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('order_id', orderId)
-          .order('created_at', { ascending: true });
-        
-        if (fallbackMsgs && fallbackMsgs.length > 0) {
-          msgsData = fallbackMsgs;
-        }
-      }
       
       if (msgsError) console.error('Ошибка загрузки сообщений:', msgsError);
       setMessages(msgsData || []);
