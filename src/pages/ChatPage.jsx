@@ -185,9 +185,10 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const buyerIds = [...new Set(ordersData.map(o => o.buyer_id).filter(Boolean))];
       let usersMap = {};
       if (buyerIds.length > 0) {
+        // Убрано несуществующее поле full_name, используются first_name, last_name, email
         const { data: usersData } = await supabase
           .from('users')
-          .select('id, email, full_name, first_name, last_name')
+          .select('id, email, first_name, last_name')
           .in('id', buyerIds);
         
         if (usersData) {
@@ -228,7 +229,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         const unreadCount = unreadMap[orderId] || 0;
         
         const orderUser = usersMap[order.buyer_id];
-        const buyerName = orderUser?.full_name || `${orderUser?.first_name || ''} ${orderUser?.last_name || ''}`.trim() || orderUser?.email || t('nav.buyer');
+        const buyerName = `${orderUser?.first_name || ''} ${orderUser?.last_name || ''}`.trim() || orderUser?.email || t('nav.buyer');
         const shopName = order.shops?.name || '';
         
         let productImage = null;
@@ -283,14 +284,15 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
       let buyerName = t('nav.buyer');
       if (orderData.buyer_id) {
+        // Убрано несуществующее поле full_name
         const { data: userData } = await supabase
           .from('users')
-          .select('email, full_name, first_name, last_name')
+          .select('email, first_name, last_name')
           .eq('id', orderData.buyer_id)
           .maybeSingle();
         
         if (userData) {
-          buyerName = userData.full_name || `${userData.first_name || ''} ${userData.last_name || ''}`.trim() || userData.email || t('nav.buyer');
+          buyerName = `${userData.first_name || ''} ${userData.last_name || ''}`.trim() || userData.email || t('nav.buyer');
         }
       }
 
@@ -306,7 +308,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         ownerId: orderData.shops?.owner_id
       });
       
-      // ИСПОЛЬЗУЕМ conversation_id вместо order_id
       const { data: msgsData, error: msgsError } = await supabase
         .from('messages')
         .select('*')
