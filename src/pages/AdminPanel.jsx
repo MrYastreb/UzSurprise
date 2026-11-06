@@ -32,9 +32,9 @@ export default function AdminPanel() {
     try {
       setLoading(true);
 
-      // 1. Статистика: Пользователи
-      const { data: profilesData, count: usersCount } = await supabase
-        .from('profiles')
+      // 1. Статистика: Пользователи (исправлено с profiles на users)
+      const { data: usersData, count: usersCount } = await supabase
+        .from('users')
         .select('*', { count: 'exact' });
 
       // 2. Статистика: Магазины
@@ -67,7 +67,7 @@ export default function AdminPanel() {
       });
 
       setOrders(ordersData || []);
-      setUsersList(profilesData || []);
+      setUsersList(usersData || []);
     } catch (err) {
       console.error('Ошибка загрузки данных админ-панели:', err);
     } finally {
@@ -289,7 +289,9 @@ export default function AdminPanel() {
                 {usersList.map(u => (
                   <tr key={u.id} style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: '12px' }}>
-                      <div style={{ fontWeight: 'bold' }}>{u.full_name || u.email || 'Пользователь'}</div>
+                      <div style={{ fontWeight: 'bold' }}>
+                        {`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email || 'Пользователь'}
+                      </div>
                       <div style={{ color: '#888', fontSize: '0.8rem' }}>{u.email}</div>
                     </td>
                     <td style={{ padding: '12px' }}>
