@@ -117,14 +117,18 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     setIsProcessing(true);
 
     try {
-      // 1. Создаем транзакцию (только те поля, которые точно есть в таблице wallet_transactions)
+      // 1. Создаем транзакцию с учетом реальных колонок таблицы wallet_transactions
       const { data: transaction, error: txError } = await supabase
         .from('wallet_transactions')
         .insert([{
-          user_id: user.id,
+          from_type: 'external',
+          from_id: null,
+          to_type: 'user',
+          to_id: user.id,
           amount: amountNum,
           type: 'buyer_top_up',
-          status: 'pending'
+          status: 'pending',
+          description: `Пополнение баланса через ${selectedProvider.toUpperCase()}`
         }])
         .select()
         .single();
@@ -293,7 +297,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 />
               </div>
 
-              {/* Быстрые кнопки выбора суммы (Исправлены стили текста и фона) */}
+              {/* Быстрые кнопки выбора суммы */}
               <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
                 {['20000', '50000', '100000', '200000'].map((amt) => (
                   <button
@@ -352,7 +356,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 ))}
               </div>
 
-              {/* Кнопки действий (Исправлена видимость кнопки Отмена) */}
+              {/* Кнопки действий */}
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button
                   type="button"
