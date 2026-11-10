@@ -117,22 +117,22 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     setIsProcessing(true);
 
     try {
-      // 1. Создаем транзакцию в статусе pending в таблице wallet_transactions
+      // 1. Создаем транзакцию (только те поля, которые точно есть в таблице wallet_transactions)
       const { data: transaction, error: txError } = await supabase
         .from('wallet_transactions')
         .insert([{
           user_id: user.id,
           amount: amountNum,
           type: 'buyer_top_up',
-          status: 'pending',
-          source_wallet: 'external',
-          destination: 'buyer_wallet',
-          description: `Пополнение кошелька через ${selectedProvider.toUpperCase()}`
+          status: 'pending'
         }])
         .select()
         .single();
 
-      if (txError) throw txError;
+      if (txError) {
+        console.error('Supabase transaction error:', txError);
+        throw txError;
+      }
 
       // 2. Формируем ссылку на платежный шлюз
       let checkoutUrl = '';
@@ -146,7 +146,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       } else if (selectedProvider === 'click') {
         checkoutUrl = `https://my.click.uz/services/pay?service_id=YOUR_SERVICE_ID&merchant_id=${merchantId}&amount=${amountNum}&transaction_param=${transaction.id}`;
       } else if (selectedProvider === 'paynet') {
-        alert('Оплата через Paynet: используйте ID вашей транзакции в приложении Paynet.');
+        alert(`Оплата через Paynet успешно инициирована. ID транзакции: ${transaction.id}`);
         setIsProcessing(false);
         setShowTopUpModal(false);
         return;
@@ -158,7 +158,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       }
     } catch (err) {
       console.error('❌ Ошибка инициации пополнения:', err);
-      alert('Произошла ошибка при создании платежа.');
+      alert('Произошла ошибка при создании платежа. Проверьте консоль.');
     } finally {
       setIsProcessing(false);
     }
@@ -267,11 +267,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             width: '100%',
             boxShadow: '0 10px 25px rgba(0,0,0,0.2)'
           }}>
-            <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Пополнение счёта</h3>
+            <h3 style={{ marginTop: 0, marginBottom: '15px', color: '#333' }}>Пополнение счёта</h3>
 
             <form onSubmit={handleTopUpSubmit}>
               <div style={{ marginBottom: '15px' }}>
-                <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500' }}>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#333' }}>
                   Сумма пополнения (UZS):
                 </label>
                 <input
@@ -285,13 +285,15 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                     padding: '10px 12px',
                     borderRadius: '8px',
                     border: '1px solid #ccc',
-                    fontSize: '1.1rem'
+                    fontSize: '1.1rem',
+                    backgroundColor: '#fff',
+                    color: '#333'
                   }}
                   required
                 />
               </div>
 
-              {/* Быстрые кнопки выбора суммы */}
+              {/* Быстрые кнопки выбора суммы (Исправлены стили текста и фона) */}
               <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
                 {['20000', '50000', '100000', '200000'].map((amt) => (
                   <button
@@ -300,12 +302,13 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                     onClick={() => setTopUpAmount(amt)}
                     style={{
                       flex: 1,
-                      padding: '6px',
+                      padding: '8px 4px',
                       borderRadius: '6px',
-                      border: '1px solid #ddd',
+                      border: topUpAmount === amt ? '2px solid #e91e63' : '1px solid #ccc',
                       backgroundColor: topUpAmount === amt ? '#fff0f5' : '#f8f9fa',
-                      borderColor: topUpAmount === amt ? '#e91e63' : '#ddd',
+                      color: '#333',
                       fontSize: '0.85rem',
+                      fontWeight: '600',
                       cursor: 'pointer'
                     }}
                   >
@@ -314,7 +317,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 ))}
               </div>
 
-              <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>
+              <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#333' }}>
                 Выберите способ оплаты:
               </label>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
@@ -344,11 +347,12 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                       style={{ marginRight: '10px' }}
                     />
                     <span style={{ fontSize: '1.2rem', marginRight: '8px' }}>{provider.icon}</span>
-                    <strong style={{ fontSize: '1rem' }}>{provider.name}</strong>
+                    <strong style={{ fontSize: '1rem', color: '#333' }}>{provider.name}</strong>
                   </label>
                 ))}
               </div>
 
+              {/* Кнопки действий (Исправлена видимость кнопки Отмена) */}
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button
                   type="button"
@@ -356,10 +360,12 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                   disabled={isProcessing}
                   style={{
                     flex: 1,
-                    padding: '10px',
+                    padding: '12px',
                     borderRadius: '8px',
                     border: '1px solid #ccc',
-                    backgroundColor: '#fff',
+                    backgroundColor: '#f1f3f5',
+                    color: '#333',
+                    fontWeight: '600',
                     cursor: 'pointer'
                   }}
                 >
@@ -370,7 +376,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                   disabled={isProcessing}
                   style={{
                     flex: 1,
-                    padding: '10px',
+                    padding: '12px',
                     borderRadius: '8px',
                     border: 'none',
                     backgroundColor: '#e91e63',
