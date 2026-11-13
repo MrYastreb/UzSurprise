@@ -493,5 +493,9 @@
     "section1Text1": "This Policy governs the collection, storage, and protection of personal data in accordance with the laws of the Republic of Uzbekistan.",
     "section3Title": "3. Transfer of Data to Third Parties",
     "section3Text1": "To fulfill the order, data is transferred to the seller shop and the ATMOS payment provider."
+  },
+  "footer": {
+    "publicOffer": "Public Offer for Buyers",
+    "partnerOffer": "Partner Agreement (Stores)"
   }
 }

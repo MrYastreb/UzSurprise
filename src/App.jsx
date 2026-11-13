@@ -1,6 +1,7 @@
 // src/App.jsx
 import { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import Navigation from './components/Navigation';
 import ShopPage from './pages/ShopPage';
 import ShopsPage from './pages/ShopsPage';
@@ -23,6 +24,7 @@ import PlatformBalancePage from './pages/PlatformBalancePage';
 import FavoritesPage from './pages/FavoritesPage';
 import OfferPage from './pages/OfferPage';
 import PartnerOfferPage from './pages/PartnerOfferPage';
+import PrivacyPage from './pages/PrivacyPage';
 import { supabase } from './utils/supabaseClient';
 
 function App() {
@@ -155,6 +157,7 @@ function App() {
 
 function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleToggleShop, handleAddShop }) {
   const navigate = useNavigate();
+  const { i18n } = useTranslation();
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
 
   const handleShopSwitch = (shop) => {
@@ -163,6 +166,31 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
   };
 
   const isAdminUser = user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com' || user?.role === 'owner';
+
+  // Словари для мгновенного перевода футера
+  const footerTexts = {
+    ru: {
+      offer: 'Публичная оферта',
+      partner: 'Договор для партнёров',
+      privacy: 'Политика конфиденциальности',
+      rights: '© 2026 Surprise.uz. Все права защищены.'
+    },
+    uz: {
+      offer: 'Ommaviy oferta',
+      partner: 'Hamkorlar uchun shartnoma',
+      privacy: 'Maxfiylik siyosati',
+      rights: '© 2026 Surprise.uz. Barcha huquqlar himoyalangan.'
+    },
+    en: {
+      offer: 'Public Offer',
+      partner: 'Partner Agreement',
+      privacy: 'Privacy Policy',
+      rights: '© 2026 Surprise.uz. All rights reserved.'
+    }
+  };
+
+  const currentLang = (i18n.language || 'ru').split('-')[0].toLowerCase();
+  const fText = footerTexts[currentLang] || footerTexts.ru;
 
   useEffect(() => {
     if (!user) {
@@ -253,9 +281,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
-          {/* Публичные страницы оферт */}
+          {/* Публичные страницы правовых документов */}
           <Route path="/offer" element={<OfferPage />} />
           <Route path="/partner-offer" element={<PartnerOfferPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
 
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
@@ -306,16 +335,20 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         </Routes>
       </main>
       <footer className="footer" style={{ textAlign: 'center', padding: '24px 20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '0.95rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '0.9rem' }}>
           <Link to="/offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
-            Публичная оферта для покупателей
+            {fText.offer}
           </Link>
           <span style={{ color: '#ccc' }}>•</span>
           <Link to="/partner-offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
-            Договор присоединения для партнёров (магазинов)
+            {fText.partner}
+          </Link>
+          <span style={{ color: '#ccc' }}>•</span>
+          <Link to="/privacy" style={{ color: '#e91e63', textDecoration: 'none' }}>
+            {fText.privacy}
           </Link>
         </div>
-        <p style={{ margin: 0, fontSize: '0.9rem' }}>© 2026 Surprise.uz. Все права защищены.</p>
+        <p style={{ margin: 0, fontSize: '0.9rem' }}>{fText.rights}</p>
       </footer>
     </div>
   );

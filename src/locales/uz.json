@@ -467,8 +467,8 @@
   },
   "favoritesPage": {
   "title": "Sevimlilar",
-  "empty": "Sevimlilar ro'yxati hozircha bo'sh.",
-  "authRequired": "Sevimlilarni ko'rish uchun tizimga kiring"
+  "empty": "Sevimlilar röyxati hozirça bösh.",
+  "authRequired": "Sevimlilarni köriş uçun tizimga kiring"
   },
   "offerPage": {
     "title": "Ommaviy oferta (xaridorlar uçun)",
@@ -491,7 +491,11 @@
     "subtitle": "2026 yil 13 noyabr tahriri • Surprise.uz platformasi",
     "section1Title": "1. Umumiy qoidalar",
     "section1Text1": "Uşbu Siyosat Özbekiston Respublikasining qonunlariga muvofiq şaxsiy ma'lumotlarni yiğiş, saqlaş va himoya qiliş tartibini tartibga soladi.",
-    "section3Title": "3. Ma'lumotlarni uçünçi şahslarga beriş",
+    "section3Title": "3. Ma'lumotlarni uçinçi şahslarga beriş",
     "section3Text1": "Buyurtmani bajarish uçun ma'lumotlar sotuvçi dökonga va ATMOS tölov provayderiga uzatiladi."
+  },
+  "footer": {
+    "publicOffer": "Xaridorlar uçun ommaviy oferta",
+    "partnerOffer": "Hamkorlar (dökonlar) uçun qöşiliş şartnomasi"
   }
 }
