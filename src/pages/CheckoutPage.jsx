@@ -1,6 +1,6 @@
 // src/pages/CheckoutPage.jsx
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import AddressAutocomplete from '../components/AddressAutocomplete';
@@ -18,6 +18,7 @@ export default function CheckoutPage({ user }) {
   const [deliveryCoordinates, setDeliveryCoordinates] = useState(null);
   const [deliveryDate, setDeliveryDate] = useState('');
   const [giftMessage, setGiftMessage] = useState('');
+  const [agreedToOffer, setAgreedToOffer] = useState(false);
 
   const cities = [
     'Toşkent', 'Samarqand', 'Buxoro', 'Xiva',
@@ -61,6 +62,10 @@ export default function CheckoutPage({ user }) {
 
   const handleOrder = async () => {
     if (!user) { navigate('/login'); return; }
+    if (!agreedToOffer) {
+      setError('Пожалуйста, подтвердите согласие с условиями Публичной оферты.');
+      return;
+    }
     if (cart.length === 0) { alert(t('checkout.errEmptyCart')); return; }
     if (cart.length > 1) { alert(t('checkout.errSingleItem')); return; }
 
@@ -171,6 +176,8 @@ export default function CheckoutPage({ user }) {
     );
   }
 
+  const isSubmitDisabled = loading || !agreedToOffer;
+
   return (
     <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
       <h1 style={{ fontSize: '2rem', marginBottom: '10px', color: '#333', textAlign: 'center' }}>{t('checkout.title')}</h1>
@@ -250,13 +257,45 @@ export default function CheckoutPage({ user }) {
 
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '8px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', textAlign: 'center' }}>
         <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#e91e63', marginBottom: '20px' }}>{t('checkout.total', { total: calculateTotal() })}</div>
+        
+        {/* Чекбокс согласия с Публичной офертой */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: '10px', marginBottom: '20px', textAlign: 'left', backgroundColor: '#f8f9fa', padding: '12px', borderRadius: '8px' }}>
+          <input
+            id="offer-agreement"
+            type="checkbox"
+            checked={agreedToOffer}
+            onChange={(e) => setAgreedToOffer(e.target.checked)}
+            style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#e91e63' }}
+          />
+          <label htmlFor="offer-agreement" style={{ fontSize: '0.95rem', color: '#444', cursor: 'pointer', lineHeight: '1.4' }}>
+            Я ознакомлен и согласен с условиями{' '}
+            <Link to="/offer" target="_blank" rel="noopener noreferrer" style={{ color: '#e91e63', textDecoration: 'underline', fontWeight: '500' }}>
+              Публичной оферты
+            </Link>
+            , а также подтверждаю, что договор купли-продажи заключается напрямую с продавцом товара.
+          </label>
+        </div>
+
         {error && (
           <div style={{ backgroundColor: '#ffdddd', color: 'red', padding: '12px', borderRadius: '8px', marginBottom: '15px' }}>{error}</div>
         )}
+
         <button
           onClick={handleOrder}
-          disabled={loading}
-          style={{ backgroundColor: loading ? '#ccc' : '#e91e63', color: 'white', border: 'none', padding: '15px 40px', borderRadius: '8px', cursor: loading ? 'not-allowed' : 'pointer', fontSize: '1.1rem', fontWeight: '600', width: '100%', marginBottom: '10px' }}
+          disabled={isSubmitDisabled}
+          style={{
+            backgroundColor: isSubmitDisabled ? '#ccc' : '#e91e63',
+            color: 'white',
+            border: 'none',
+            padding: '15px 40px',
+            borderRadius: '8px',
+            cursor: isSubmitDisabled ? 'not-allowed' : 'pointer',
+            fontSize: '1.1rem',
+            fontWeight: '600',
+            width: '100%',
+            marginBottom: '10px',
+            transition: 'background-color 0.2s'
+          }}
         >
           {loading ? t('checkout.processing') : t('checkout.submitOrder')}
         </button>

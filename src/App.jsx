@@ -1,6 +1,6 @@
 // src/App.jsx
 import { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
 import Navigation from './components/Navigation';
 import ShopPage from './pages/ShopPage';
 import ShopsPage from './pages/ShopsPage';
@@ -21,6 +21,8 @@ import BalancePage from './pages/BalancePage';
 import AdminPanel from './pages/AdminPanel';
 import PlatformBalancePage from './pages/PlatformBalancePage';
 import FavoritesPage from './pages/FavoritesPage';
+import OfferPage from './pages/OfferPage';
+import PartnerOfferPage from './pages/PartnerOfferPage';
 import { supabase } from './utils/supabaseClient';
 
 function App() {
@@ -251,6 +253,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
+          {/* Публичные страницы оферт */}
+          <Route path="/offer" element={<OfferPage />} />
+          <Route path="/partner-offer" element={<PartnerOfferPage />} />
+
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
           } />
@@ -299,8 +305,17 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/auth/v1/callback" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <footer className="footer" style={{ textAlign: 'center', padding: '20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
-        <p>© 2025 Surprise. Все права защищены.</p>
+      <footer className="footer" style={{ textAlign: 'center', padding: '24px 20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '0.95rem' }}>
+          <Link to="/offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
+            Публичная оферта для покупателей
+          </Link>
+          <span style={{ color: '#ccc' }}>•</span>
+          <Link to="/partner-offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
+            Договор присоединения для партнёров (магазинов)
+          </Link>
+        </div>
+        <p style={{ margin: 0, fontSize: '0.9rem' }}>© 2026 Surprise.uz. Все права защищены.</p>
       </footer>
     </div>
   );
