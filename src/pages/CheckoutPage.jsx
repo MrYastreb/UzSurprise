@@ -63,7 +63,7 @@ export default function CheckoutPage({ user }) {
   const handleOrder = async () => {
     if (!user) { navigate('/login'); return; }
     if (!agreedToOffer) {
-      setError('Пожалуйста, подтвердите согласие с условиями Публичной оферты.');
+      setError(t('checkout.errOfferAgreement'));
       return;
     }
     if (cart.length === 0) { alert(t('checkout.errEmptyCart')); return; }
@@ -258,7 +258,7 @@ export default function CheckoutPage({ user }) {
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '8px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', textAlign: 'center' }}>
         <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#e91e63', marginBottom: '20px' }}>{t('checkout.total', { total: calculateTotal() })}</div>
         
-        {/* Чекбокс согласия с Публичной офертой */}
+        {/* Чекбокс согласия с Публичной офертой через i18n */}
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: '10px', marginBottom: '20px', textAlign: 'left', backgroundColor: '#f8f9fa', padding: '12px', borderRadius: '8px' }}>
           <input
             id="offer-agreement"
@@ -268,11 +268,10 @@ export default function CheckoutPage({ user }) {
             style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#e91e63' }}
           />
           <label htmlFor="offer-agreement" style={{ fontSize: '0.95rem', color: '#444', cursor: 'pointer', lineHeight: '1.4' }}>
-            Я ознакомлен и согласен с условиями{' '}
+            {t('checkout.offerAgreement')}{' '}
             <Link to="/offer" target="_blank" rel="noopener noreferrer" style={{ color: '#e91e63', textDecoration: 'underline', fontWeight: '500' }}>
               Публичной оферты
-            </Link>
-            , а также подтверждаю, что договор купли-продажи заключается напрямую с продавцом товара.
+            </Link>.
           </label>
         </div>
 

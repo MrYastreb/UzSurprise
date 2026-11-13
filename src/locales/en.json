@@ -100,6 +100,8 @@
   },
   "checkout": {
     "title": "🎁 Surprise Checkout",
+    "offerAgreement": "I have read and agree to the Public Offer terms, and confirm that the sales contract is concluded directly with the seller.",
+    "errOfferAgreement": "Please agree to the Public Offer terms.",
     "subtitle": "Provide recipient details — we will deliver your gift!",
     "emptyTitle": "Your cart is empty",
     "emptySubtitle": "Add products from the catalog",
@@ -264,6 +266,8 @@
   },
   "createShopPage": {
     "title": "Create Shop",
+    "partnerAgreement": "I accept the Partner Agreement and Privacy Policy terms, undertake to issue fiscal receipts to buyers myself, and consent to the automated write-off of the 5% commission via ATMOS.",
+    "errPartnerAgreement": "Please accept the Partner Agreement and Privacy Policy.",
     "maxShopsError": "You have reached the maximum number of shops ({{max}}).",
     "nameLabel": "Shop Name *",
     "namePlaceholder": "For example: Svetlana's Flowers",
@@ -465,5 +469,29 @@
     "title": "Favorite Products",
     "empty": "Your favorites list is currently empty.",
     "authRequired": "Please log in to view your favorites"
+  },
+    "offerPage": {
+    "title": "Public Offer (for Buyers)",
+    "subtitle": "Edition of November 13, 2026 • Surprise.uz Platform",
+    "section1Title": "1. General Provisions and Platform Status",
+    "section1Text1": "This Public Offer governs the relations between the Surprise.uz platform and the buyer...",
+    "section2Title": "2. Payment Procedure and Seller Liability",
+    "section2Text1": "Payment for flowers and gifts goes directly to the seller (shop). The seller bears full responsibility for freshness, assembly, delivery, returns, and issuing a fiscal receipt."
+  },
+  "partnerOfferPage": {
+    "title": "Accession Agreement (Offer) for Seller Partners",
+    "subtitle": "Edition of November 13, 2026 • Surprise.uz Platform",
+    "section1Title": "1. Subject of the Agreement",
+    "section1Text1": "This Agreement determines the terms of cooperation between the Platform and the seller.",
+    "section3Title": "3. Commission Fee and Automated Write-off (ATMOS)",
+    "section3Text1": "For platform services, the Partner pays a commission fee of 5% from each delivered order. The Partner consents to the automated write-off of the commission via ATMOS."
+  },
+  "privacyPage": {
+    "title": "Privacy Policy and Personal Data Processing",
+    "subtitle": "Edition of November 13, 2026 • Surprise.uz Platform",
+    "section1Title": "1. General Provisions",
+    "section1Text1": "This Policy governs the collection, storage, and protection of personal data in accordance with the laws of the Republic of Uzbekistan.",
+    "section3Title": "3. Transfer of Data to Third Parties",
+    "section3Text1": "To fulfill the order, data is transferred to the seller shop and the ATMOS payment provider."
   }
 }

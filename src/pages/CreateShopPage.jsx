@@ -1,6 +1,6 @@
 // src/pages/CreateShopPage.jsx
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import AddressAutocomplete from '../components/AddressAutocomplete';
@@ -22,6 +22,7 @@ export default function CreateShopPage({ user, onShopCreated }) {
   const [imageUrl, setImageUrl] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
   const [isDragging, setIsDragging] = useState(false);
+  const [agreedToPartnerOffer, setAgreedToPartnerOffer] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
@@ -163,6 +164,11 @@ export default function CreateShopPage({ user, onShopCreated }) {
       setError(t('createShopPage.errAuth'));
       return;
     }
+
+    if (!agreedToPartnerOffer) {
+      setError(t('createShopPage.errPartnerAgreement'));
+      return;
+    }
     
     if (!formData.name) {
       setError(t('createShopPage.errNameRequired'));
@@ -231,6 +237,8 @@ export default function CreateShopPage({ user, onShopCreated }) {
       </div>
     );
   }
+
+  const isSubmitDisabled = loading || !agreedToPartnerOffer;
 
   return (
     <div style={{ padding: '2rem', maxWidth: '600px', margin: '0 auto' }}>
@@ -395,11 +403,42 @@ export default function CreateShopPage({ user, onShopCreated }) {
             </button>
           </div>
         </div>
+
+        {/* Чекбокс согласия с Договором партнёра через i18n */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', backgroundColor: '#f8f9fa', padding: '14px', borderRadius: '8px', border: '1px solid #eee' }}>
+          <input
+            id="partner-offer-agreement"
+            type="checkbox"
+            checked={agreedToPartnerOffer}
+            onChange={(e) => setAgreedToPartnerOffer(e.target.checked)}
+            style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#e91e63' }}
+          />
+          <label htmlFor="partner-offer-agreement" style={{ fontSize: '0.92rem', color: '#444', cursor: 'pointer', lineHeight: '1.45' }}>
+            {t('createShopPage.partnerAgreement')}{' '}
+            <Link to="/partner-offer" target="_blank" rel="noopener noreferrer" style={{ color: '#e91e63', textDecoration: 'underline', fontWeight: '500' }}>
+              Договора присоединения для партнёров
+            </Link>
+            {' '}и{' '}
+            <Link to="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: '#e91e63', textDecoration: 'underline', fontWeight: '500' }}>
+              Политики конфиденциальности
+            </Link>.
+          </label>
+        </div>
         
         <button
           type="submit"
-          disabled={loading}
-          style={{ backgroundColor: '#e91e63', color: 'white', border: 'none', padding: '12px 20px', borderRadius: '4px', cursor: 'pointer', fontSize: '1rem', marginTop: '10px', opacity: loading ? 0.7 : 1 }}
+          disabled={isSubmitDisabled}
+          style={{
+            backgroundColor: isSubmitDisabled ? '#ccc' : '#e91e63',
+            color: 'white',
+            border: 'none',
+            padding: '12px 20px',
+            borderRadius: '4px',
+            cursor: isSubmitDisabled ? 'not-allowed' : 'pointer',
+            fontSize: '1rem',
+            marginTop: '5px',
+            transition: 'background-color 0.2s'
+          }}
         >
           {loading ? t('createShopPage.submitting') : t('createShopPage.submitBtn')}
         </button>

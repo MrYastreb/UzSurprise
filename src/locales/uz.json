@@ -100,6 +100,8 @@
   },
   "checkout": {
     "title": "🎁 Surprizni rasmiylaştirış",
+    "offerAgreement": "Ommaviy oferta şartlari bilan tanişib çiqdim va roziman, şuningdek oldi-sotdi şartnomasi töğridan-töğri tovarni sotuvçi bilan tuzilişini tasdiqlayman.",
+    "errOfferAgreement": "Iltimos, Ommaviy oferta şartlariga rozilik bildiring.",
     "subtitle": "Oluvçining ma'lumotlarini körsating — sovğangizni yetkazib beramiz!",
     "emptyTitle": "Savatingiz böş",
     "emptySubtitle": "Katalogdan mahsulotlar qöşing",
@@ -264,6 +266,8 @@
   },
   "createShopPage": {
     "title": "Dökon yaratiş",
+    "partnerAgreement": "Hamkorlar uçun qöşiliş şartnomasi va Maxfiylik siyosati şartlarini qabul qilaman, xaridorlarga fiskal çeklarni özim beriş majburiyatini olaman va ATMOS tizimi orqali 5% komissiyani sözsiz yeçib olişga rozilik beraman.",
+    "errPartnerAgreement": "Iltimos, Hamkorlar uçun şartnoma va Maxfiylik siyosatiga rozilik bildiring.",
     "maxShopsError": "Siz maksimal dökonlar soniga yetdingiz ({{max}}).",
     "nameLabel": "Dökon nomi *",
     "namePlaceholder": "Masalan: Svetlana gul dökoni",
@@ -465,5 +469,29 @@
   "title": "Sevimlilar",
   "empty": "Sevimlilar ro'yxati hozircha bo'sh.",
   "authRequired": "Sevimlilarni ko'rish uchun tizimga kiring"
+  },
+  "offerPage": {
+    "title": "Ommaviy oferta (xaridorlar uçun)",
+    "subtitle": "2026 yil 13 noyabr tahriri • Surprise.uz platformasi",
+    "section1Title": "1. Umumiy qoidalar va platforma maqomi",
+    "section1Text1": "Uşbu Ommaviy oferta Surprise.uz informatsion platformasi va xaridor örtasidagi munosabatlarni tartibga soladi...",
+    "section2Title": "2. Tölov tartibi va sotuvçining javobgarligi",
+    "section2Text1": "Gullar va sovğalar uçun tölov toğridan-toğri sotuvçiga (dökonga) tuşadi. Sotuvçi yangilik, yiğiş, yetkazib beriş, qaytarib beriş va fiskal çek beriş uçun töliq javobgardir."
+  },
+  "partnerOfferPage": {
+    "title": "Hamkor-sotuvçilar uçun qöşiliş şartnomasi (Oferta)",
+    "subtitle": "2026 yil 13 noyabr tahriri • Surprise.uz platformasi",
+    "section1Title": "1. Şartnoma predmeti va tomonlar maqomi",
+    "section1Text1": "Uşbu Şartnoma Platforma va sotuvçi örtasidagi hamkorlik şartlarini belgilaydi.",
+    "section3Title": "3. Komissiya mukofoti va sözsiz yeçib oliş (ATMOS)",
+    "section3Text1": "Platforma xizmatlari uçun Hamkor yetkazib berilgan har bir buyurtmadan 5% miqdorida mukofot tölaydi. Hamkor ATMOS orqali komissiyani sözsiz yeçib olishga rozilik beradi."
+  },
+  "privacyPage": {
+    "title": "Maxfiylik siyosati va şaxsiy ma'lumotlarni qayta işlaş",
+    "subtitle": "2026 yil 13 noyabr tahriri • Surprise.uz platformasi",
+    "section1Title": "1. Umumiy qoidalar",
+    "section1Text1": "Uşbu Siyosat Özbekiston Respublikasining qonunlariga muvofiq şaxsiy ma'lumotlarni yiğiş, saqlaş va himoya qiliş tartibini tartibga soladi.",
+    "section3Title": "3. Ma'lumotlarni uçünçi şahslarga beriş",
+    "section3Text1": "Buyurtmani bajarish uçun ma'lumotlar sotuvçi dökonga va ATMOS tölov provayderiga uzatiladi."
   }
 }
