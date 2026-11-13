@@ -496,6 +496,7 @@
   },
   "footer": {
     "publicOffer": "Public Offer for Buyers",
-    "partnerOffer": "Partner Agreement (Stores)"
+    "partnerOffer": "Partner Agreement (Stores)",
+    "privacy": "Privacy Policy"
   }
 }
