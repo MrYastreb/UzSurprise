@@ -112,14 +112,23 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     try {
       setIsAddingToCart(true);
       setError(null);
-      let cart = JSON.parse(localStorage.getItem('cart')) || [];
+      
+      // Синхронизированный ключ с привязкой к ID пользователя и общим 'cart'
+      const cartKey = user?.id ? `cart_${user.id}` : 'cart';
+      
+      let cart = JSON.parse(localStorage.getItem(cartKey)) || JSON.parse(localStorage.getItem('cart')) || [];
       const existingItem = cart.find(item => item.id === product.id);
+      
       if (existingItem) {
         existingItem.quantity += 1;
       } else {
         cart.push({ ...product, quantity: 1 });
       }
+      
+      // Записываем в оба хранилища для полной надежности
+      localStorage.setItem(cartKey, JSON.stringify(cart));
       localStorage.setItem('cart', JSON.stringify(cart));
+      
       alert(t('productCard.addedToCart', { name: getProductName() }));
     } catch (err) {
       console.error('Error adding to cart:', err);
@@ -314,7 +323,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             {getProductDescription()}
           </p>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-            <div style={{ fontWeight: 'bold', color: '#e91e63', fontSize: '1.1rem' }}>
+            <div style={{ fontWeight: 'bold', color: '#802c3d', fontSize: '1.1rem' }}>
               {formatPrice(product.price)}
             </div>
           </div>
@@ -340,7 +349,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
                 disabled={isAddingToCart}
                 style={{
                   width: '100%',
-                  backgroundColor: isAddingToCart ? '#ccc' : '#666',
+                  backgroundColor: isAddingToCart ? '#ccc' : '#555',
                   color: 'white',
                   border: 'none',
                   padding: '8px 5px',
@@ -356,7 +365,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
                 disabled={isPlacingOrder}
                 style={{
                   width: '100%',
-                  backgroundColor: isPlacingOrder ? '#ccc' : '#e91e63',
+                  backgroundColor: isPlacingOrder ? '#ccc' : '#802c3d',
                   color: 'white',
                   border: 'none',
                   padding: '8px 5px',
@@ -592,7 +601,7 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
                   style={{
                     flex: 1,
                     padding: '12px',
-                    backgroundColor: isPlacingOrder ? '#ccc' : '#e91e63',
+                    backgroundColor: isPlacingOrder ? '#ccc' : '#802c3d',
                     color: 'white',
                     border: 'none',
                     borderRadius: '6px',
