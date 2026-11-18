@@ -85,7 +85,6 @@ export default function CheckoutPage({ user }) {
       setLoading(true);
       setError(null);
 
-      // Создаем заказ напрямую в таблице orders (без запроса к защищенной таблице user_wallets)
       const { data: newOrder, error: orderError } = await supabase
         .from('orders')
         .insert({
@@ -110,7 +109,6 @@ export default function CheckoutPage({ user }) {
       if (orderError) throw orderError;
       const orderId = newOrder.id;
 
-      // Создаём позицию заказа в order_items
       const { error: itemsError } = await supabase
         .from('order_items')
         .insert({
@@ -122,7 +120,6 @@ export default function CheckoutPage({ user }) {
 
       if (itemsError) throw itemsError;
 
-      // Очищаем корзину
       localStorage.removeItem('cart');
       setCart([]);
 
@@ -158,44 +155,36 @@ export default function CheckoutPage({ user }) {
       <h1 style={{ fontSize: '1.8rem', marginBottom: '8px', color: '#2c2c2c', textAlign: 'center' }}>{t('checkout.title') || 'Оформление заказа'}</h1>
       <p style={{ textAlign: 'center', color: '#666', marginBottom: '25px', fontSize: '0.95rem' }}>{t('checkout.subtitle') || 'Прямая покупка у продавца с гарантией качества'}</p>
 
-      {/* Блок товаров с адаптивным контейнером от переполнения */}
+      {/* Адаптивный блок товаров (карточки вместо ломающейся таблицы) */}
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.productsHeader') || 'Товары в заказе'}</h2>
         
-        <div style={{ width: '100%', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '450px' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#fcf8f8', color: '#444' }}>
-                <th style={{ padding: '10px', textAlign: 'left', fontSize: '0.9rem' }}>{t('checkout.product') || 'Товар'}</th>
-                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.price') || 'Цена'}</th>
-                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.quantity') || 'Кол-во'}</th>
-                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.actions') || 'Действия'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cart.map(item => (
-                <tr key={item.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
-                  <td style={{ padding: '12px 10px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {item.image_url && (
-                      <img src={item.image_url} alt={item.name_ru || item.name} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }} />
-                    )}
-                    <span style={{ fontWeight: '500', color: '#333', fontSize: '0.95rem' }}>{item.name_ru || item.name}</span>
-                  </td>
-                  <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap', color: '#555' }}>{item.price} UZS</td>
-                  <td style={{ padding: '12px 10px', textAlign: 'center' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
-                      <button onClick={() => handleQuantityChange(item.id, -1)} style={{ width: '26px', height: '26px', backgroundColor: '#f5f5f5', border: '1px solid #ddd', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
-                      <span style={{ width: '26px', textAlign: 'center', fontSize: '0.95rem' }}>{item.quantity}</span>
-                      <button onClick={() => handleQuantityChange(item.id, 1)} style={{ width: '26px', height: '26px', backgroundColor: '#f5f5f5', border: '1px solid #ddd', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
-                    </div>
-                  </td>
-                  <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                    <button onClick={() => handleRemove(item.id)} style={{ backgroundColor: '#fdf2f2', color: '#c93b3b', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>{t('checkout.delete') || 'Удалить'}</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {cart.map(item => (
+            <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px', backgroundColor: '#fcf8f8', borderRadius: '8px', border: '1px solid #f2e6e6', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 200px' }}>
+                {item.image_url && (
+                  <img src={item.image_url} alt={item.name_ru || item.name} style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }} />
+                )}
+                <div>
+                  <div style={{ fontWeight: '600', color: '#333', fontSize: '0.95rem', marginBottom: '4px' }}>{item.name_ru || item.name}</div>
+                  <div style={{ color: '#802c3d', fontWeight: '500', fontSize: '0.9rem' }}>{item.price.toLocaleString()} UZS</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '15px', justifyContent: 'flex-end', flex: '1 1 auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#fff', padding: '4px 8px', borderRadius: '6px', border: '1px solid #ddd' }}>
+                  <button onClick={() => handleQuantityChange(item.id, -1)} style={{ width: '24px', height: '24px', backgroundColor: '#f5f5f5', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
+                  <span style={{ width: '24px', textAlign: 'center', fontSize: '0.95rem', fontWeight: '600' }}>{item.quantity}</span>
+                  <button onClick={() => handleQuantityChange(item.id, 1)} style={{ width: '24px', height: '24px', backgroundColor: '#f5f5f5', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
+                </div>
+
+                <button onClick={() => handleRemove(item.id)} style={{ backgroundColor: '#fdf2f2', color: '#c93b3b', border: 'none', padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>
+                  {t('checkout.delete') || 'Удалить'}
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
