@@ -25,40 +25,21 @@ export default function CheckoutPage({ user }) {
     'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', 'Termiz'
   ];
 
-  // Надежная загрузка корзины при изменении статуса пользователя
+  // Единая загрузка из надежного ключа 'cart'
   useEffect(() => {
-    const userCartKey = user?.id ? `cart_${user.id}` : null;
-    let savedCart = null;
-
-    if (userCartKey) {
-      savedCart = localStorage.getItem(userCartKey);
-    }
-    // Если в персональном ключе пусто, проверяем общий ключ 'cart' и мигрируем данные
-    if (!savedCart) {
-      savedCart = localStorage.getItem('cart');
-      if (savedCart && userCartKey) {
-        localStorage.setItem(userCartKey, savedCart);
-      }
-    }
-
+    const savedCart = localStorage.getItem('cart');
     if (savedCart) {
       try {
         setCart(JSON.parse(savedCart));
       } catch (e) {
         setCart([]);
       }
-    } else {
-      setCart([]);
     }
-  }, [user?.id]);
+  }, []);
 
-  // Функция для синхронизированного сохранения корзины в оба хранилища
+  // Универсальное сохранение корзины
   const updateCartStorage = (updatedCart) => {
     setCart(updatedCart);
-    const userCartKey = user?.id ? `cart_${user.id}` : null;
-    if (userCartKey) {
-      localStorage.setItem(userCartKey, JSON.stringify(updatedCart));
-    }
     localStorage.setItem('cart', JSON.stringify(updatedCart));
   };
 
@@ -151,8 +132,6 @@ export default function CheckoutPage({ user }) {
       if (itemsError) throw itemsError;
 
       // Очищаем корзину после успешного заказа
-      const userCartKey = user?.id ? `cart_${user.id}` : null;
-      if (userCartKey) localStorage.removeItem(userCartKey);
       localStorage.removeItem('cart');
       setCart([]);
 
