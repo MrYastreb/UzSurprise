@@ -25,10 +25,26 @@ export default function CheckoutPage({ user }) {
     'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', 'Termiz'
   ];
 
+  // Загрузка корзины с привязкой к ID пользователя для надежного сохранения при входе/выходе
   useEffect(() => {
-    const savedCart = localStorage.getItem('cart');
-    setCart(savedCart ? JSON.parse(savedCart) : []);
-  }, []);
+    const cartKey = user?.id ? `cart_${user.id}` : 'cart';
+    const savedCart = localStorage.getItem(cartKey) || localStorage.getItem('cart');
+    if (savedCart) {
+      try {
+        setCart(JSON.parse(savedCart));
+      } catch (e) {
+        setCart([]);
+      }
+    }
+  }, [user]);
+
+  // Функция для синхронизированного сохранения корзины
+  const updateCartStorage = (updatedCart) => {
+    setCart(updatedCart);
+    const cartKey = user?.id ? `cart_${user.id}` : 'cart';
+    localStorage.setItem(cartKey, JSON.stringify(updatedCart));
+    localStorage.setItem('cart', JSON.stringify(updatedCart));
+  };
 
   const calculateTotal = () => {
     return cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
@@ -36,8 +52,7 @@ export default function CheckoutPage({ user }) {
 
   const handleRemove = (productId) => {
     const updatedCart = cart.filter(item => item.id !== productId);
-    localStorage.setItem('cart', JSON.stringify(updatedCart));
-    setCart(updatedCart);
+    updateCartStorage(updatedCart);
   };
 
   const handleQuantityChange = (productId, change) => {
@@ -48,8 +63,7 @@ export default function CheckoutPage({ user }) {
       }
       return item;
     });
-    localStorage.setItem('cart', JSON.stringify(updatedCart));
-    setCart(updatedCart);
+    updateCartStorage(updatedCart);
   };
 
   const handleAddressSelect = (selectedAddress) => {
@@ -120,6 +134,9 @@ export default function CheckoutPage({ user }) {
 
       if (itemsError) throw itemsError;
 
+      // Очищаем корзину после успешного заказа
+      const cartKey = user?.id ? `cart_${user.id}` : 'cart';
+      localStorage.removeItem(cartKey);
       localStorage.removeItem('cart');
       setCart([]);
 
@@ -155,7 +172,7 @@ export default function CheckoutPage({ user }) {
       <h1 style={{ fontSize: '1.8rem', marginBottom: '8px', color: '#2c2c2c', textAlign: 'center' }}>{t('checkout.title') || 'Оформление заказа'}</h1>
       <p style={{ textAlign: 'center', color: '#666', marginBottom: '25px', fontSize: '0.95rem' }}>{t('checkout.subtitle') || 'Прямая покупка у продавца с гарантией качества'}</p>
 
-      {/* Адаптивный блок товаров (карточки вместо ломающейся таблицы) */}
+      {/* Адаптивный блок товаров (карточки) */}
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.productsHeader') || 'Товары в заказе'}</h2>
         
