@@ -112,23 +112,45 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     try {
       setIsAddingToCart(true);
       setError(null);
-      
-      // Синхронизированный ключ с привязкой к ID пользователя и общим 'cart'
-      const cartKey = user?.id ? `cart_${user.id}` : 'cart';
-      
-      let cart = JSON.parse(localStorage.getItem(cartKey)) || JSON.parse(localStorage.getItem('cart')) || [];
-      const existingItem = cart.find(item => item.id === product.id);
-      
-      if (existingItem) {
-        existingItem.quantity += 1;
+
+      if (user?.id) {
+        // Проверяем, есть ли уже товар в корзине в базе данных
+        const { data: existing } = await supabase
+          .from('cart')
+          .select('quantity')
+          .eq('user_id', user.id)
+          .eq('product_id', product.id)
+          .maybeSingle();
+
+        if (existing) {
+          // Увеличиваем количество
+          await supabase
+            .from('cart')
+            .update({ quantity: existing.quantity + 1 })
+            .eq('user_id', user.id)
+            .eq('product_id', product.id);
+        } else {
+          // Добавляем новую запись
+          await supabase
+            .from('cart')
+            .insert({
+              user_id: user.id,
+              product_id: product.id,
+              quantity: 1
+            });
+        }
       } else {
-        cart.push({ ...product, quantity: 1 });
+        // Fallback для localStorage, если гость
+        let cart = JSON.parse(localStorage.getItem('cart')) || [];
+        const existingItem = cart.find(item => item.id === product.id);
+        if (existingItem) {
+          existingItem.quantity += 1;
+        } else {
+          cart.push({ ...product, quantity: 1 });
+        }
+        localStorage.setItem('cart', JSON.stringify(cart));
       }
-      
-      // Записываем в оба хранилища для полной надежности
-      localStorage.setItem(cartKey, JSON.stringify(cart));
-      localStorage.setItem('cart', JSON.stringify(cart));
-      
+
       alert(t('productCard.addedToCart', { name: getProductName() }));
     } catch (err) {
       console.error('Error adding to cart:', err);

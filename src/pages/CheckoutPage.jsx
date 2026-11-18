@@ -25,42 +25,96 @@ export default function CheckoutPage({ user }) {
     'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', 'Termiz'
   ];
 
-  // Единая загрузка из надежного ключа 'cart'
+  // Загрузка корзины из базы данных Supabase (с fallback на localStorage для гостей)
   useEffect(() => {
-    const savedCart = localStorage.getItem('cart');
-    if (savedCart) {
-      try {
-        setCart(JSON.parse(savedCart));
-      } catch (e) {
-        setCart([]);
+    const fetchCart = async () => {
+      if (user?.id) {
+        try {
+          const { data, error } = await supabase
+            .from('cart')
+            .select(`
+              quantity,
+              products (
+                id, name_ru, name_uz, price, image_url, shop_id, description
+              )
+            `)
+            .eq('user_id', user.id);
+
+          if (!error && data) {
+            const formattedCart = data
+              .filter(item => item.products != null)
+              .map(item => ({
+                ...item.products,
+                quantity: item.quantity
+              }));
+            setCart(formattedCart);
+            return;
+          }
+        } catch (err) {
+          console.error('Ошибка загрузки корзины из БД:', err);
+        }
       }
+      
+      // Если пользователь не авторизован или ошибка БД, берем из localStorage
+      const savedCart = localStorage.getItem('cart');
+      if (savedCart) {
+        try {
+          setCart(JSON.parse(savedCart));
+        } catch (e) {
+          setCart([]);
+        }
+      }
+    };
+
+    fetchCart();
+  }, [user?.id]);
+
+  // Универсальное обновление количества и сохранение в БД / localStorage
+  const updateCartItem = async (productId, newQuantity) => {
+    if (newQuantity <= 0) {
+      handleRemove(productId);
+      return;
     }
-  }, []);
 
-  // Универсальное сохранение корзины
-  const updateCartStorage = (updatedCart) => {
-    setCart(updatedCart);
-    localStorage.setItem('cart', JSON.stringify(updatedCart));
-  };
-
-  const calculateTotal = () => {
-    return cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  };
-
-  const handleRemove = (productId) => {
-    const updatedCart = cart.filter(item => item.id !== productId);
-    updateCartStorage(updatedCart);
-  };
-
-  const handleQuantityChange = (productId, change) => {
     const updatedCart = cart.map(item => {
       if (item.id === productId) {
-        const newQuantity = Math.max(1, item.quantity + change);
         return { ...item, quantity: newQuantity };
       }
       return item;
     });
-    updateCartStorage(updatedCart);
+    setCart(updatedCart);
+
+    if (user?.id) {
+      await supabase
+        .from('cart')
+        .update({ quantity: newQuantity })
+        .eq('user_id', user.id)
+        .eq('product_id', productId);
+    } else {
+      localStorage.setItem('cart', JSON.stringify(updatedCart));
+    }
+  };
+
+  const handleRemove = async (productId) => {
+    const updatedCart = cart.filter(item => item.id !== productId);
+    setCart(updatedCart);
+
+    if (user?.id) {
+      await supabase
+        .from('cart')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('product_id', productId);
+    } else {
+      localStorage.setItem('cart', JSON.stringify(updatedCart));
+    }
+  };
+
+  const handleQuantityChange = (productId, change) => {
+    const item = cart.find(i => i.id === productId);
+    if (!item) return;
+    const newQuantity = Math.max(1, item.quantity + change);
+    updateCartItem(productId, newQuantity);
   };
 
   const handleAddressSelect = (selectedAddress) => {
@@ -131,7 +185,10 @@ export default function CheckoutPage({ user }) {
 
       if (itemsError) throw itemsError;
 
-      // Очищаем корзину после успешного заказа
+      // Очищаем корзину в БД и локально после успешного заказа
+      if (user?.id) {
+        await supabase.from('cart').delete().eq('user_id', user.id);
+      }
       localStorage.removeItem('cart');
       setCart([]);
 
@@ -143,6 +200,10 @@ export default function CheckoutPage({ user }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const calculateTotal = () => {
+    return cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   };
 
   if (cart.length === 0) {
