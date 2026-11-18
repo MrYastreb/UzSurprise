@@ -96,13 +96,14 @@ export default function ShopPage({ user }) {
     <div style={{ padding: '20px', maxWidth: '1200px', margin: '0 auto' }}>
       
       <div style={{ marginBottom: '30px', textAlign: 'center' }}>
-        <h1 style={{ fontSize: '2.5rem', marginBottom: '10px' }}>{shop.name}</h1>
+        <h1 style={{ fontSize: '2.5rem', marginBottom: '10px', color: '#333' }}>{shop.name}</h1>
         <p style={{ color: '#666', fontSize: '1.1rem', maxWidth: '700px', margin: '0 auto 10px' }}>{shop.description}</p>
         <p style={{ color: '#888', marginBottom: '5px' }}>📍 {shop.address}</p>
-        {shop.phone && <p style={{ color: '#888', marginBottom: '5px' }}>📞 {shop.phone}</p>}
+        
+        {/* Номер телефона продавца скрыт для защиты заказов внутри платформы */}
         
         {shop.open_time && shop.close_time && (
-          <p style={{ color: '#4caf50', fontWeight: '500', fontSize: '0.95rem' }}>
+          <p style={{ color: '#4caf50', fontWeight: '500', fontSize: '0.95rem', marginTop: '5px' }}>
             🕒 {shop.open_time.slice(0, 5)} — {shop.close_time.slice(0, 5)}
           </p>
         )}
@@ -127,7 +128,7 @@ export default function ShopPage({ user }) {
         )}
       </div>
 
-      <h2 style={{ marginBottom: '20px' }}>{t('shopPage.productsCount', { count: products.length })}</h2>
+      <h2 style={{ marginBottom: '20px', color: '#333' }}>{t('shopPage.productsCount', { count: products.length })}</h2>
       
       {products.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>
@@ -166,7 +167,7 @@ export default function ShopPage({ user }) {
                         {t('shopPage.edit')}
                       </button>
                       <button
-                        onClick={() => handleDeleteProduct(product.id)}
+                        onClick={() => handleDeletePluginProduct(product.id)}
                         style={{ flex: 1, backgroundColor: '#e53935', color: 'white', border: 'none', padding: '10px', borderRadius: '4px', cursor: 'pointer' }}
                       >
                         {t('shopPage.delete')}
