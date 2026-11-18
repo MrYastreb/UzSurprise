@@ -42,17 +42,21 @@ export default function Catalog({ user }) {
     let mounted = true;
     const fetchReferences = async () => {
       try {
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 4000));
         const catsPromise = supabase.from('categories').select('*').order('name_ru');
         const shopsPromise = supabase.from('shops').select('id, name, city').order('name');
 
-        const [catsRes, shopsRes] = await Promise.all([catsPromise, shopsPromise]);
+        const [catsRes, shopsRes] = await Promise.race([
+          Promise.all([catsPromise, shopsPromise]),
+          timeoutPromise.then(() => [{}, {}])
+        ]);
 
         if (mounted) {
           setCategories(catsRes.data || []);
           setShops(shopsRes.data || []);
         }
       } catch (err) {
-        console.warn('Ошибка загрузки справочников:', err);
+        console.warn('Справочники загрузились по таймауту/ошибке:', err);
       }
     };
     fetchReferences();
@@ -82,14 +86,16 @@ export default function Catalog({ user }) {
           query = query.eq('category_id', selectedCategory);
         }
 
-        const { data: productsData, error: productsError } = await query;
-        if (productsError) throw productsError;
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Products timeout')), 4000));
+        const res = await Promise.race([query, timeoutPromise]);
+        
+        if (res.error) throw res.error;
 
         if (mounted) {
-          setProducts(productsData || []);
+          setProducts(res.data || []);
         }
       } catch (err) {
-        console.warn('Ошибка загрузки товаров:', err);
+        console.warn('Ошибка или таймаут загрузки товаров:', err);
         if (mounted) {
           setProducts([]);
         }

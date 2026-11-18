@@ -99,10 +99,16 @@ function App() {
 
     const init = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        // Защитный тайм-аут 4 секунды, чтобы приложение никогда не зависало на экране загрузки
+        const sessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Session timeout')), 4000)
+        );
+
+        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
         await initUserSession(session?.user);
       } catch (error) {
-        console.warn('Ошибка получения сессии:', error.message);
+        console.warn('Ошибка получения сессии по тайм-ауту:', error.message);
         if (mounted) {
           setUser(null);
           setLoading(false);
@@ -120,7 +126,7 @@ function App() {
         setActiveShop(null);
         setIsSellerMode(false);
         setLoading(false);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || session?.user) {
         await initUserSession(session?.user);
       }
     });
@@ -152,8 +158,10 @@ function App() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', color: '#802c3d', fontSize: '1.1rem', fontWeight: '500' }}>
-        Загрузка приложения...
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', color: '#802c3d', gap: '15px', backgroundColor: '#fff' }}>
+        <div style={{ border: '3px solid #f3f3f3', borderTop: '3px solid #802c3d', borderRadius: '50%', width: '35px', height: '35px', animation: 'spin 1s linear infinite' }}></div>
+        <div style={{ fontSize: '1rem', fontWeight: '500' }}>Загрузка приложения...</div>
+        <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
       </div>
     );
   }
