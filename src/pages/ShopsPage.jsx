@@ -66,7 +66,7 @@ export default function ShopsPage({ user }) {
       }}>
         <div style={{ 
           border: '4px solid #f3f3f3', 
-          borderTop: '4px solid #e91e63', 
+          borderTop: '4px solid #802c3d', 
           borderRadius: '50%', 
           width: '30px', 
           height: '30px', 
@@ -86,7 +86,7 @@ export default function ShopsPage({ user }) {
 
   return (
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '30px', textAlign: 'center' }}>
+      <h1 style={{ fontSize: '2rem', marginBottom: '30px', textAlign: 'center', color: '#333' }}>
         {t('shopsPage.title')}
       </h1>
 
@@ -228,7 +228,7 @@ export default function ShopsPage({ user }) {
                     {t('shopsPage.seller')}
                   </span>
                   <span style={{ 
-                    color: '#e91e63',
+                    color: '#802c3d',
                     fontWeight: '600',
                     fontSize: '0.9rem'
                   }}>
