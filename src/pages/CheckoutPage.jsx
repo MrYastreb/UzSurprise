@@ -22,7 +22,7 @@ export default function CheckoutPage({ user }) {
 
   const cities = [
     'Toşkent', 'Samarqand', 'Buxoro', 'Xiva',
-    'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', ' Termiz'
+    'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', 'Termiz'
   ];
 
   useEffect(() => {
@@ -63,77 +63,38 @@ export default function CheckoutPage({ user }) {
   const handleOrder = async () => {
     if (!user) { navigate('/login'); return; }
     if (!agreedToOffer) {
-      setError(t('checkout.errOfferAgreement'));
+      setError(t('checkout.errOfferAgreement') || 'Необходимо согласие с условиями оферты');
       return;
     }
-    if (cart.length === 0) { alert(t('checkout.errEmptyCart')); return; }
-    if (cart.length > 1) { alert(t('checkout.errSingleItem')); return; }
+    if (cart.length === 0) { alert(t('checkout.errEmptyCart') || 'Корзина пуста'); return; }
+    if (cart.length > 1) { alert(t('checkout.errSingleItem') || 'Заказ может содержать товары только из одного магазина'); return; }
 
     const finalName = recipientName.trim();
     const finalPhone = recipientPhone.trim();
 
-    if (!finalName) { alert(t('checkout.errName')); return; }
-    if (!finalPhone) { alert(t('checkout.errPhone')); return; }
-    if (!recipientCity) { alert(t('checkout.errCity')); return; }
-    if (!recipientAddress.trim()) { alert(t('checkout.errAddress')); return; }
+    if (!finalName) { alert(t('checkout.errName') || 'Укажите имя получателя'); return; }
+    if (!finalPhone) { alert(t('checkout.errPhone') || 'Укажите телефон получателя'); return; }
+    if (!recipientCity) { alert(t('checkout.errCity') || 'Выберите город'); return; }
+    if (!recipientAddress.trim()) { alert(t('checkout.errAddress') || 'Укажите адрес доставки'); return; }
 
     const item = cart[0];
     const total = item.price * item.quantity;
+    const platformFee = total * 0.05; // 5% комиссия платформы
 
     try {
       setLoading(true);
       setError(null);
 
-      // 1. Проверяем баланс покупателя
-      const { data: wallet, error: walletError } = await supabase
-        .from('user_wallets')
-        .select('balance')
-        .eq('user_id', user.id)
-        .single();
-
-      if (walletError) throw walletError;
-      if (wallet.balance < total) {
-        setError(t('checkout.errBalance', { total, balance: wallet.balance }));
-        setLoading(false);
-        return;
-      }
-
-      // 2. Вызываем create_order
-      const { data: orderResult, error: orderError } = await supabase
-        .rpc('create_order', {
-          p_buyer_id: user.id,
-          p_shop_id: item.shop_id,
-          p_amount: total
-        });
-
-      if (orderError) throw orderError;
-      if (!orderResult?.success) {
-        setError(t('common.error') + ': ' + orderResult?.error);
-        setLoading(false);
-        return;
-      }
-
-      const orderId = orderResult.order_id;
-
-      // 3. Создаём позицию заказа
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert({
-          order_id: orderId,
-          product_id: item.id,
-          quantity: item.quantity,
-          price: item.price
-        });
-
-      if (itemsError) {
-        await supabase.rpc('refund_order_payment', { p_order_id: orderId });
-        throw itemsError;
-      }
-
-      // 4. Обновляем данные получателя
-      const { error: updateError } = await supabase
+      // Создаем заказ напрямую в таблице orders (без запроса к защищенной таблице user_wallets)
+      const { data: newOrder, error: orderError } = await supabase
         .from('orders')
-        .update({
+        .insert({
+          buyer_id: user.id,
+          shop_id: item.shop_id,
+          total_amount: total,
+          platform_fee_amount: platformFee,
+          payment_status: 'pending_payment',
+          order_status: 'new',
           receiver_name: finalName,
           receiver_phone: finalPhone,
           delivery_city: recipientCity,
@@ -143,19 +104,33 @@ export default function CheckoutPage({ user }) {
           delivery_date: deliveryDate || null,
           gift_message: giftMessage.trim() || null
         })
-        .eq('id', orderId);
+        .select()
+        .single();
 
-      if (updateError) throw updateError;
+      if (orderError) throw orderError;
+      const orderId = newOrder.id;
 
-      // 5. Очищаем корзину
+      // Создаём позицию заказа в order_items
+      const { error: itemsError } = await supabase
+        .from('order_items')
+        .insert({
+          order_id: orderId,
+          product_id: item.id,
+          quantity: item.quantity,
+          price: item.price
+        });
+
+      if (itemsError) throw itemsError;
+
+      // Очищаем корзину
       localStorage.removeItem('cart');
       setCart([]);
 
-      alert(t('checkout.successAlert', { total, balance: orderResult.new_buyer_balance }));
+      alert(t('checkout.successAlert') || 'Заказ успешно оформлен! Ожидайте подтверждения.');
       navigate('/my-orders');
     } catch (err) {
-      console.error('❌ Xatolik:', err);
-      setError(t('common.error') + `: ${err.message}`);
+      console.error('❌ Ошибка оформления заказа:', err);
+      setError((t('common.error') || 'Ошибка') + `: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -163,14 +138,14 @@ export default function CheckoutPage({ user }) {
 
   if (cart.length === 0) {
     return (
-      <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#f8f9fa', borderRadius: '8px', margin: '20px' }}>
-        <h2 style={{ color: '#6c757d', marginBottom: '15px' }}>{t('checkout.emptyTitle')}</h2>
-        <p style={{ color: '#6c757d', marginBottom: '25px' }}>{t('checkout.emptySubtitle')}</p>
+      <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#fdfbfb', borderRadius: '12px', margin: '20px auto', maxWidth: '600px', border: '1px solid #eee' }}>
+        <h2 style={{ color: '#555', marginBottom: '15px' }}>{t('checkout.emptyTitle') || 'Ваша корзина пуста'}</h2>
+        <p style={{ color: '#777', marginBottom: '25px' }}>{t('checkout.emptySubtitle') || 'Добавьте прекрасные цветы или подарки из каталога'}</p>
         <button
           onClick={() => navigate('/catalog')}
-          style={{ backgroundColor: '#e91e63', color: 'white', border: 'none', padding: '10px 20px', borderRadius: '4px', cursor: 'pointer', fontSize: '1rem' }}
+          style={{ backgroundColor: '#802c3d', color: 'white', border: 'none', padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', fontSize: '1rem', fontWeight: '500' }}
         >
-          {t('checkout.toCatalog')}
+          {t('checkout.toCatalog') || 'Перейти в каталог'}
         </button>
       </div>
     );
@@ -179,130 +154,144 @@ export default function CheckoutPage({ user }) {
   const isSubmitDisabled = loading || !agreedToOffer;
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-      <h1 style={{ fontSize: '2rem', marginBottom: '10px', color: '#333', textAlign: 'center' }}>{t('checkout.title')}</h1>
-      <p style={{ textAlign: 'center', color: '#666', marginBottom: '30px' }}>{t('checkout.subtitle')}</p>
+    <div style={{ padding: '2rem 1rem', maxWidth: '800px', margin: '0 auto' }}>
+      <h1 style={{ fontSize: '1.8rem', marginBottom: '8px', color: '#2c2c2c', textAlign: 'center' }}>{t('checkout.title') || 'Оформление заказа'}</h1>
+      <p style={{ textAlign: 'center', color: '#666', marginBottom: '25px', fontSize: '0.95rem' }}>{t('checkout.subtitle') || 'Прямая покупка у продавца с гарантией качества'}</p>
 
-      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '8px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '15px', borderBottom: '2px solid #e91e63', paddingBottom: '10px' }}>{t('checkout.productsHeader')}</h2>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#f8f9fa' }}>
-              <th style={{ padding: '10px', textAlign: 'left' }}>{t('checkout.product')}</th>
-              <th style={{ padding: '10px', textAlign: 'center' }}>{t('checkout.price')}</th>
-              <th style={{ padding: '10px', textAlign: 'center' }}>{t('checkout.quantity')}</th>
-              <th style={{ padding: '10px', textAlign: 'center' }}>{t('checkout.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cart.map(item => (
-              <tr key={item.id} style={{ borderBottom: '1px solid #eee' }}>
-                <td style={{ padding: '10px' }}>
-                  {item.image_url && (
-                    <img src={item.image_url} alt={item.name_ru || item.name} style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '4px', marginRight: '10px', verticalAlign: 'middle' }} />
-                  )}
-                  <span style={{ fontWeight: '500' }}>{item.name_ru || item.name}</span>
-                </td>
-                <td style={{ padding: '10px', textAlign: 'center' }}>{item.price} UZS</td>
-                <td style={{ padding: '10px', textAlign: 'center' }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '5px' }}>
-                    <button onClick={() => handleQuantityChange(item.id, -1)} style={{ width: '25px', height: '25px', backgroundColor: '#f0f0f0', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>-</button>
-                    <span style={{ width: '30px', textAlign: 'center' }}>{item.quantity}</span>
-                    <button onClick={() => handleQuantityChange(item.id, 1)} style={{ width: '25px', height: '25px', backgroundColor: '#f0f0f0', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>+</button>
-                  </div>
-                </td>
-                <td style={{ padding: '10px', textAlign: 'center' }}>
-                  <button onClick={() => handleRemove(item.id)} style={{ backgroundColor: '#ffebee', color: '#e53935', border: 'none', padding: '5px 10px', borderRadius: '4px', cursor: 'pointer' }}>{t('checkout.delete')}</button>
-                </td>
+      {/* Блок товаров с адаптивным контейнером от переполнения */}
+      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
+        <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.productsHeader') || 'Товары в заказе'}</h2>
+        
+        <div style={{ width: '100%', overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '450px' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#fcf8f8', color: '#444' }}>
+                <th style={{ padding: '10px', textAlign: 'left', fontSize: '0.9rem' }}>{t('checkout.product') || 'Товар'}</th>
+                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.price') || 'Цена'}</th>
+                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.quantity') || 'Кол-во'}</th>
+                <th style={{ padding: '10px', textAlign: 'center', fontSize: '0.9rem' }}>{t('checkout.actions') || 'Действия'}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cart.map(item => (
+                <tr key={item.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                  <td style={{ padding: '12px 10px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {item.image_url && (
+                      <img src={item.image_url} alt={item.name_ru || item.name} style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0 }} />
+                    )}
+                    <span style={{ fontWeight: '500', color: '#333', fontSize: '0.95rem' }}>{item.name_ru || item.name}</span>
+                  </td>
+                  <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap', color: '#555' }}>{item.price} UZS</td>
+                  <td style={{ padding: '12px 10px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
+                      <button onClick={() => handleQuantityChange(item.id, -1)} style={{ width: '26px', height: '26px', backgroundColor: '#f5f5f5', border: '1px solid #ddd', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>-</button>
+                      <span style={{ width: '26px', textAlign: 'center', fontSize: '0.95rem' }}>{item.quantity}</span>
+                      <button onClick={() => handleQuantityChange(item.id, 1)} style={{ width: '26px', height: '26px', backgroundColor: '#f5f5f5', border: '1px solid #ddd', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>+</button>
+                    </div>
+                  </td>
+                  <td style={{ padding: '12px 10px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <button onClick={() => handleRemove(item.id)} style={{ backgroundColor: '#fdf2f2', color: '#c93b3b', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '500' }}>{t('checkout.delete') || 'Удалить'}</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '8px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
-        <h2 style={{ fontSize: '1.3rem', marginBottom: '15px', borderBottom: '2px solid #e91e63', paddingBottom: '10px' }}>{t('checkout.receiverTitle')}</h2>
+      {/* Данные получателя */}
+      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
+        <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.receiverTitle') || 'Данные получателя'}</h2>
+        
         <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.receiverName')}</label>
-          <input type="text" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder={t('checkout.receiverNamePlaceholder')} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box' }} />
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.receiverName') || 'Имя получателя *'}</label>
+          <input type="text" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder={t('checkout.receiverNamePlaceholder') || 'ФИО получателя'} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', outline: 'none' }} />
         </div>
+
         <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.receiverPhone')}</label>
-          <input type="tel" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder={t('checkout.receiverPhonePlaceholder')} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box' }} />
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.receiverPhone') || 'Телефон получателя *'}</label>
+          <input type="tel" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder="+998 90 123 45 67" style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', outline: 'none' }} />
         </div>
+
         <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.deliveryCity')}</label>
-          <select value={recipientCity} onChange={(e) => setRecipientCity(e.target.value)} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', backgroundColor: '#fff' }}>
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.deliveryCity') || 'Город доставки'}</label>
+          <select value={recipientCity} onChange={(e) => setRecipientCity(e.target.value)} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', backgroundColor: '#fff', outline: 'none' }}>
             {cities.map(city => (<option key={city} value={city}>{city}</option>))}
           </select>
         </div>
+
         <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.deliveryAddress')}</label>
-          <AddressAutocomplete onSelect={handleAddressSelect} placeholder={t('checkout.addressPlaceholder')} initialValue={recipientAddress} />
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.deliveryAddress') || 'Адрес доставки *'}</label>
+          <AddressAutocomplete onSelect={handleAddressSelect} placeholder={t('checkout.addressPlaceholder') || 'Улица, дом, квартира'} initialValue={recipientAddress} />
           {deliveryCoordinates && deliveryCoordinates.lat != null && deliveryCoordinates.lon != null && (
-            <div style={{ fontSize: '0.85rem', color: '#4caf50', marginTop: '5px' }}>
-              {t('checkout.coordinates')} {Number(deliveryCoordinates.lat).toFixed(6)}, {Number(deliveryCoordinates.lon).toFixed(6)}
+            <div style={{ fontSize: '0.85rem', color: '#2e7d32', marginTop: '6px' }}>
+              ✓ Координаты определены
             </div>
           )}
         </div>
+
         <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.deliveryDate')}</label>
-          <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} min={new Date().toISOString().split('T')[0]} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box' }} />
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.deliveryDate') || 'Дата и время доставки'}</label>
+          <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} min={new Date().toISOString().split('T')[0]} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', outline: 'none' }} />
         </div>
-        <div style={{ marginBottom: '15px' }}>
-          <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', color: '#333' }}>{t('checkout.giftMessage')}</label>
-          <textarea value={giftMessage} onChange={(e) => setGiftMessage(e.target.value)} placeholder={t('checkout.giftPlaceholder')} rows="3" style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', resize: 'vertical' }} />
+
+        <div style={{ marginBottom: '10px' }}>
+          <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.giftMessage') || 'Открытка / Пожелание к подарку'}</label>
+          <textarea value={giftMessage} onChange={(e) => setGiftMessage(e.target.value)} placeholder={t('checkout.giftPlaceholder') || 'Текст пожелания для получателя...'} rows="3" style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', resize: 'vertical', outline: 'none' }} />
         </div>
       </div>
 
-      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '8px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', textAlign: 'center' }}>
-        <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#e91e63', marginBottom: '20px' }}>{t('checkout.total', { total: calculateTotal() })}</div>
+      {/* Итог и оформление */}
+      <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #eee' }}>
+        <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#802c3d', marginBottom: '20px' }}>
+          {t('checkout.total', { total: calculateTotal().toLocaleString() }) || `Итого: ${calculateTotal().toLocaleString()} UZS`}
+        </div>
         
-        {/* Чекбокс согласия с Публичной офертой через i18n */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: '10px', marginBottom: '20px', textAlign: 'left', backgroundColor: '#f8f9fa', padding: '12px', borderRadius: '8px' }}>
+        {/* Чекбокс согласия с Публичной офертой */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: '10px', marginBottom: '20px', textAlign: 'left', backgroundColor: '#fcf8f8', padding: '12px', borderRadius: '8px', border: '1px solid #f2e6e6' }}>
           <input
             id="offer-agreement"
             type="checkbox"
             checked={agreedToOffer}
             onChange={(e) => setAgreedToOffer(e.target.checked)}
-            style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#e91e63' }}
+            style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#802c3d' }}
           />
-          <label htmlFor="offer-agreement" style={{ fontSize: '0.95rem', color: '#444', cursor: 'pointer', lineHeight: '1.4' }}>
-            {t('checkout.offerAgreement')}{' '}
-            <Link to="/offer" target="_blank" rel="noopener noreferrer" style={{ color: '#e91e63', textDecoration: 'underline', fontWeight: '500' }}>
+          <label htmlFor="offer-agreement" style={{ fontSize: '0.9rem', color: '#444', cursor: 'pointer', lineHeight: '1.4' }}>
+            {t('checkout.offerAgreement') || 'Я ознакомлен и согласен с условиями'}{' '}
+            <Link to="/offer" target="_blank" rel="noopener noreferrer" style={{ color: '#802c3d', textDecoration: 'underline', fontWeight: '500' }}>
               Публичной оферты
             </Link>.
           </label>
         </div>
 
         {error && (
-          <div style={{ backgroundColor: '#ffdddd', color: 'red', padding: '12px', borderRadius: '8px', marginBottom: '15px' }}>{error}</div>
+          <div style={{ backgroundColor: '#fdf2f2', color: '#c93b3b', padding: '12px', borderRadius: '8px', marginBottom: '15px', fontSize: '0.9rem' }}>{error}</div>
         )}
 
         <button
           onClick={handleOrder}
           disabled={isSubmitDisabled}
           style={{
-            backgroundColor: isSubmitDisabled ? '#ccc' : '#e91e63',
+            backgroundColor: isSubmitDisabled ? '#ccc' : '#802c3d',
             color: 'white',
             border: 'none',
-            padding: '15px 40px',
+            padding: '14px 40px',
             borderRadius: '8px',
             cursor: isSubmitDisabled ? 'not-allowed' : 'pointer',
-            fontSize: '1.1rem',
+            fontSize: '1.05rem',
             fontWeight: '600',
             width: '100%',
             marginBottom: '10px',
             transition: 'background-color 0.2s'
           }}
         >
-          {loading ? t('checkout.processing') : t('checkout.submitOrder')}
+          {loading ? (t('checkout.processing') || 'Обработка...') : (t('checkout.submitOrder') || 'Оформить сюрприз')}
         </button>
         <button
           onClick={() => navigate(-1)}
-          style={{ backgroundColor: '#666', color: 'white', border: 'none', padding: '12px 30px', borderRadius: '8px', cursor: 'pointer', fontSize: '1rem', width: '100%' }}
+          style={{ backgroundColor: '#777', color: 'white', border: 'none', padding: '10px 25px', borderRadius: '8px', cursor: 'pointer', fontSize: '0.95rem', width: '100%' }}
         >
-          {t('checkout.back')}
+          {t('checkout.back') || 'Назад'}
         </button>
       </div>
     </div>

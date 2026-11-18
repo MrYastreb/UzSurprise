@@ -54,7 +54,6 @@ function App() {
             .eq('id', session.user.id)
             .maybeSingle();
 
-          // Принудительно ставим роль admin для вашего email
           const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
 
           const { data: shopsData } = await supabase
@@ -138,7 +137,7 @@ function App() {
   };
 
   if (loading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>Загрузка...</div>;
+    return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', color: '#555' }}>Загрузка...</div>;
   }
 
   return (
@@ -167,7 +166,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
 
   const isAdminUser = user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com' || user?.role === 'owner';
 
-  // Словари для мгновенного перевода футера
   const footerTexts = {
     ru: {
       offer: 'Публичная оферта',
@@ -281,7 +279,6 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
           
-          {/* Публичные страницы правовых документов */}
           <Route path="/offer" element={<OfferPage />} />
           <Route path="/partner-offer" element={<PartnerOfferPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
@@ -334,21 +331,21 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/auth/v1/callback" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <footer className="footer" style={{ textAlign: 'center', padding: '24px 20px', color: '#666', borderTop: '1px solid #eee', marginTop: '40px' }}>
+      <footer className="footer" style={{ textAlign: 'center', padding: '24px 20px', color: '#666', borderTop: '1px solid #eaeaea', marginTop: '40px', backgroundColor: '#faf9f9' }}>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '0.9rem' }}>
-          <Link to="/offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
+          <Link to="/offer" style={{ color: '#802c3d', textDecoration: 'none', fontWeight: '500' }}>
             {fText.offer}
           </Link>
           <span style={{ color: '#ccc' }}>•</span>
-          <Link to="/partner-offer" style={{ color: '#e91e63', textDecoration: 'none' }}>
+          <Link to="/partner-offer" style={{ color: '#802c3d', textDecoration: 'none', fontWeight: '500' }}>
             {fText.partner}
           </Link>
           <span style={{ color: '#ccc' }}>•</span>
-          <Link to="/privacy" style={{ color: '#e91e63', textDecoration: 'none' }}>
+          <Link to="/privacy" style={{ color: '#802c3d', textDecoration: 'none', fontWeight: '500' }}>
             {fText.privacy}
           </Link>
         </div>
-        <p style={{ margin: 0, fontSize: '0.9rem' }}>{fText.rights}</p>
+        <p style={{ margin: 0, fontSize: '0.85rem', color: '#777' }}>{fText.rights}</p>
       </footer>
     </div>
   );
