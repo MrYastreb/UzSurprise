@@ -19,10 +19,13 @@ export default function ShopPage({ user }) {
   const isOwner = user && shop && shop.owner_id === user.id;
 
   useEffect(() => {
+    let mounted = true;
     const fetchShopData = async () => {
       try {
-        setLoading(true);
-        setError(null);
+        if (mounted) {
+          setLoading(true);
+          setError(null);
+        }
 
         const { data: shopData, error: shopError } = await supabase
           .from('shops')
@@ -31,7 +34,6 @@ export default function ShopPage({ user }) {
           .single();
 
         if (shopError) throw shopError;
-        setShop(shopData);
 
         const { data: productsData, error: productsError } = await supabase
           .from('products')
@@ -47,24 +49,27 @@ export default function ShopPage({ user }) {
           .order('created_at', { ascending: false });
 
         if (productsError) throw productsError;
-        setProducts(productsData || []);
 
         const { data: categoriesData } = await supabase
           .from('categories')
           .select('*')
           .order('name_ru');
-        
-        setCategories(categoriesData || []);
 
+        if (mounted) {
+          setShop(shopData);
+          setProducts(productsData || []);
+          setCategories(categoriesData || []);
+        }
       } catch (err) {
-        console.error('Ошибка загрузки данных:', err);
-        setError(err.message);
+        console.error('Ошибка загрузки данных магазина:', err);
+        if (mounted) setError(err.message);
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     };
 
     if (id) fetchShopData();
+    return () => { mounted = false; };
   }, [id]);
 
   const handleDeleteProduct = async (productId) => {
@@ -149,7 +154,7 @@ export default function ShopPage({ user }) {
                       </p>
                     )}
                     
-                    <p style={{ fontWeight: 'bold', fontSize: '1.2rem', color: '#e91e63', marginBottom: '15px' }}>
+                    <p style={{ fontWeight: 'bold', fontSize: '1.2rem', color: '#802c3d', marginBottom: '15px' }}>
                       {product.price.toLocaleString()} UZS
                     </p>
                     

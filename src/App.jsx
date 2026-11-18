@@ -36,78 +36,92 @@ function App() {
 
   useEffect(() => {
     let mounted = true;
-    const init = async () => {
+
+    const initUserSession = async (sessionUser) => {
+      if (!sessionUser) {
+        if (mounted) {
+          setUser(null);
+          setActiveShop(null);
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Auth timeout')), 10000)
-        );
+        const userEmail = sessionUser.email;
+        const { data: userData } = await supabase
+          .from('users')
+          .select('*, role')
+          .eq('id', sessionUser.id)
+          .maybeSingle();
 
-        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
-        if (!mounted) return;
+        const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
 
-        if (session?.user) {
-          const userEmail = session.user.email;
-          const { data: userData } = await supabase
-            .from('users')
-            .select('*, role')
-            .eq('id', session.user.id)
+        const { data: shopsData } = await supabase
+          .from('shops')
+          .select('*')
+          .eq('owner_id', sessionUser.id)
+          .limit(MAX_SHOPS);
+
+        const shopsWithWallets = [];
+        for (const shop of (shopsData || [])) {
+          const { data: wallet, error: walletError } = await supabase
+            .from('shop_wallets')
+            .select('*')
+            .eq('shop_id', shop.id)
             .maybeSingle();
 
-          const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
-
-          const { data: shopsData } = await supabase
-            .from('shops')
-            .select('*')
-            .eq('owner_id', session.user.id)
-            .limit(MAX_SHOPS);
-
-          const shopsWithWallets = [];
-          for (const shop of (shopsData || [])) {
-            const { data: wallet, error: walletError } = await supabase
-              .from('shop_wallets')
-              .select('*')
-              .eq('shop_id', shop.id)
-              .maybeSingle();
-
-            if (!walletError && wallet) {
-              shopsWithWallets.push({ ...shop, wallet });
-            } else {
-              shopsWithWallets.push({ ...shop, wallet: null });
-            }
+          if (!walletError && wallet) {
+            shopsWithWallets.push({ ...shop, wallet });
+          } else {
+            shopsWithWallets.push({ ...shop, wallet: null });
           }
+        }
 
-          if (mounted) {
-            setUser({
-              ...(userData || { id: session.user.id }),
-              email: userEmail,
-              role: assignedRole,
-              isSeller: shopsWithWallets.length > 0,
-              shops: shopsWithWallets
-            });
-            if (shopsWithWallets[0]) setActiveShop(shopsWithWallets[0]);
+        if (mounted) {
+          setUser({
+            ...(userData || { id: sessionUser.id }),
+            email: userEmail,
+            role: assignedRole,
+            isSeller: shopsWithWallets.length > 0,
+            shops: shopsWithWallets
+          });
+          if (shopsWithWallets[0] && !activeShop) {
+            setActiveShop(shopsWithWallets[0]);
           }
-        } else {
-          if (mounted) setUser(null);
         }
       } catch (error) {
-        console.warn('Пропуск сессии по тайм-ауту или ошибке:', error.message);
-        if (mounted) setUser(null);
+        console.warn('Ошибка загрузки данных профиля:', error.message);
       } finally {
         if (mounted) setLoading(false);
       }
     };
 
+    const init = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        await initUserSession(session?.user);
+      } catch (error) {
+        console.warn('Ошибка получения сессии:', error.message);
+        if (mounted) {
+          setUser(null);
+          setLoading(false);
+        }
+      }
+    };
+
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+    // Слушатель изменений авторизации (автоматически восстанавливает стейт при возврате из Telegram / фона)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT' || !session) {
         setUser(null);
         setActiveShop(null);
         setIsSellerMode(false);
-      } else if (event === 'SIGNED_IN' && session?.user) {
-        init();
+        setLoading(false);
+      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+        await initUserSession(session?.user);
       }
     });
 
@@ -137,7 +151,11 @@ function App() {
   };
 
   if (loading) {
-    return <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', color: '#555' }}>Загрузка...</div>;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', color: '#802c3d', fontSize: '1.1rem', fontWeight: '500' }}>
+        Загрузка приложения...
+      </div>
+    );
   }
 
   return (

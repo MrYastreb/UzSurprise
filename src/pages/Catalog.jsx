@@ -5,7 +5,7 @@ import { supabase } from '../utils/supabaseClient';
 import ProductCard from '../components/ProductCard';
 
 const CATEGORY_TRANSLATIONS = {
-  'Для детей': { uz: 'Bolalar üçün', en: 'For kids' },
+  'Для детей': { uz: 'Bolalar uchun', en: 'For kids' },
   'Подарки': { uz: 'Sovğalar', en: 'Gifts' },
   'Цветы': { uz: 'Gullar', en: 'Flowers' }
 };
@@ -42,24 +42,17 @@ export default function Catalog({ user }) {
     let mounted = true;
     const fetchReferences = async () => {
       try {
-        const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('References timeout')), 10000)
-        );
-
         const catsPromise = supabase.from('categories').select('*').order('name_ru');
         const shopsPromise = supabase.from('shops').select('id, name, city').order('name');
 
-        const [catsRes, shopsRes] = await Promise.race([
-          Promise.all([catsPromise, shopsPromise]),
-          timeoutPromise.then(() => [{}, {}])
-        ]);
+        const [catsRes, shopsRes] = await Promise.all([catsPromise, shopsPromise]);
 
         if (mounted) {
           setCategories(catsRes.data || []);
           setShops(shopsRes.data || []);
         }
       } catch (err) {
-        console.warn('Ошибка или таймаут загрузки справочников:', err);
+        console.warn('Ошибка загрузки справочников:', err);
       }
     };
     fetchReferences();
@@ -89,20 +82,14 @@ export default function Catalog({ user }) {
           query = query.eq('category_id', selectedCategory);
         }
 
-        const timeoutPromise = new Promise((_, reject) => 
-          setTimeout(() => reject(new Error('Products timeout')), 10000)
-        );
-
-        const res = await Promise.race([query, timeoutPromise]);
-        const { data: productsData, error: productsError } = res;
-        
+        const { data: productsData, error: productsError } = await query;
         if (productsError) throw productsError;
 
         if (mounted) {
           setProducts(productsData || []);
         }
       } catch (err) {
-        console.warn('Ошибка или таймаут загрузки товаров:', err);
+        console.warn('Ошибка загрузки товаров:', err);
         if (mounted) {
           setProducts([]);
         }
@@ -174,7 +161,7 @@ export default function Catalog({ user }) {
   if (loading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px' }}>
-        <div style={{ border: '4px solid #f3f3f3', borderTop: '4px solid #e91e63', borderRadius: '50%', width: '30px', height: '30px', animation: 'spin 1s linear infinite' }}></div>
+        <div style={{ border: '4px solid #f3f3f3', borderTop: '4px solid #802c3d', borderRadius: '50%', width: '30px', height: '30px', animation: 'spin 1s linear infinite' }}></div>
         <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
       </div>
     );
@@ -192,7 +179,6 @@ export default function Catalog({ user }) {
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
       <h1 style={{ fontSize: '2rem', marginBottom: '10px', color: '#333', textAlign: 'center' }}>{t('catalog.title')}</h1>
       
-      {/* Динамическое пояснение-слоган из i18n */}
       <p style={{ textAlign: 'center', color: '#666', fontSize: '1.05rem', marginBottom: '25px', maxWidth: '700px', marginInline: 'auto', lineHeight: '1.5' }}>
         {t('catalog.subtitle')}
       </p>
@@ -249,15 +235,15 @@ export default function Catalog({ user }) {
       </div>
 
       <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', padding: '10px 0 20px', marginBottom: '20px', borderBottom: '1px solid #eee' }}>
-        <button onClick={() => setSelectedCategory(null)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === null ? '2px solid #e91e63' : '1px solid #ddd', background: selectedCategory === null ? '#fce4ec' : '#fff', color: selectedCategory === null ? '#e91e63' : '#333', fontWeight: selectedCategory === null ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>{t('catalog.allCategories')}</button>
+        <button onClick={() => setSelectedCategory(null)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === null ? '2px solid #802c3d' : '1px solid #ddd', background: selectedCategory === null ? '#f5e6e8' : '#fff', color: selectedCategory === null ? '#802c3d' : '#333', fontWeight: selectedCategory === null ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>{t('catalog.allCategories')}</button>
         {categories.map(cat => (
-          <button key={cat.id} onClick={() => setSelectedCategory(cat.id)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === cat.id ? '2px solid #e91e63' : '1px solid #ddd', background: selectedCategory === cat.id ? '#fce4ec' : '#fff', color: selectedCategory === cat.id ? '#e91e63' : '#333', fontWeight: selectedCategory === cat.id ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+          <button key={cat.id} onClick={() => setSelectedCategory(cat.id)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === cat.id ? '2px solid #802c3d' : '1px solid #ddd', background: selectedCategory === cat.id ? '#f5e6e8' : '#fff', color: selectedCategory === cat.id ? '#802c3d' : '#333', fontWeight: selectedCategory === cat.id ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>
             {getCategoryName(cat)}
           </button>
         ))}
       </div>
 
-      <div style={{ marginBottom: '20px', padding: '10px 15px', backgroundColor: '#e3f2fd', borderRadius: '8px', color: '#1976d2', fontWeight: '500' }}>
+      <div style={{ marginBottom: '20px', padding: '10px 15px', backgroundColor: '#f8f5f5', borderRadius: '8px', color: '#802c3d', fontWeight: '500', border: '1px solid #eae0e0' }}>
         {t('catalog.foundCount')} <strong>{filteredAndSortedProducts.length}</strong>
       </div>
 
