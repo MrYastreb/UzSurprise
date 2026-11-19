@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import ProductReviews from './ProductReviews';
 
-export default function ProductCard({ product, user, userShops, isSellerMode }) {
+export default function ProductCard({ product, user, userShops, ownerShopIds, isSellerMode }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [error, setError] = useState(null);
@@ -26,7 +26,17 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
     comment: ''
   });
 
-  const isOwner = user && userShops && userShops.some(shop => shop.id === product.shop_id);
+  const isOwner = Boolean(
+    user?.id && (
+      (Array.isArray(userShops) && userShops.some(shop => shop.id === product.shop_id)) ||
+      (ownerShopIds && (
+        ownerShopIds instanceof Set
+          ? ownerShopIds.has(product.shop_id)
+          : Array.isArray(ownerShopIds) && ownerShopIds.includes(product.shop_id)
+      )) ||
+      product?.shops?.owner_id === user.id
+    )
+  );
   const showButtons = user && !isOwner && !isSellerMode;
 
   useEffect(() => {
@@ -109,12 +119,15 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   };
 
   const addToCart = async () => {
+    if (isOwner) {
+      setError('Нельзя добавить в корзину товар собственного магазина');
+      return;
+    }
     try {
       setIsAddingToCart(true);
       setError(null);
 
       if (user?.id) {
-        // Проверяем, есть ли уже товар в корзине в базе данных
         const { data: existing } = await supabase
           .from('cart')
           .select('quantity')
@@ -123,14 +136,12 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
           .maybeSingle();
 
         if (existing) {
-          // Увеличиваем количество
           await supabase
             .from('cart')
             .update({ quantity: existing.quantity + 1 })
             .eq('user_id', user.id)
             .eq('product_id', product.id);
         } else {
-          // Добавляем новую запись
           await supabase
             .from('cart')
             .insert({
@@ -140,7 +151,6 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
             });
         }
       } else {
-        // Fallback для localStorage, если гость
         let cart = JSON.parse(localStorage.getItem('cart')) || [];
         const existingItem = cart.find(item => item.id === product.id);
         if (existingItem) {
@@ -163,6 +173,10 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
   const placeOrder = () => {
     if (!user) {
       navigate('/login');
+      return;
+    }
+    if (isOwner) {
+      setError('Нельзя оформить заказ на товар собственного магазина');
       return;
     }
     setShowReceiverForm(true);
@@ -197,6 +211,10 @@ export default function ProductCard({ product, user, userShops, isSellerMode }) 
 
   const handleReceiverSubmit = async (e) => {
     e.preventDefault();
+    if (isOwner) {
+      setError('Нельзя оформить заказ на товар собственного магазина');
+      return;
+    }
     if (!receiverData.name || !receiverData.phone) {
       alert(t('productCard.fillReceiver'));
       return;

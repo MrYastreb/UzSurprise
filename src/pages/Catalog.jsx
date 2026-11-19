@@ -43,7 +43,7 @@ export default function Catalog({ user }) {
     const fetchReferences = async () => {
       try {
         const catsPromise = supabase.from('categories').select('*').order('name_ru');
-        const shopsPromise = supabase.from('shops').select('id, name, city').order('name');
+        const shopsPromise = supabase.from('shops').select('id, name, city, owner_id').order('name');
 
         const [catsRes, shopsRes] = await Promise.all([catsPromise, shopsPromise]);
 
@@ -104,8 +104,30 @@ export default function Catalog({ user }) {
     return () => { mounted = false; };
   }, [selectedCategory]);
 
+  const ownerShopIds = useMemo(() => {
+    if (!user?.id) return new Set();
+    const ids = new Set();
+    shops.forEach((shop) => {
+      if (shop.owner_id === user.id) {
+        ids.add(shop.id);
+      }
+    });
+    products.forEach((product) => {
+      if (product.shops?.owner_id === user.id && product.shop_id) {
+        ids.add(product.shop_id);
+      }
+    });
+    return ids;
+  }, [shops, products, user?.id]);
+
   const filteredAndSortedProducts = useMemo(() => {
     let result = [...products];
+
+    if (user?.id) {
+      result = result.filter(
+        (p) => p.shops?.owner_id !== user.id && !ownerShopIds.has(p.shop_id)
+      );
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
@@ -142,7 +164,7 @@ export default function Catalog({ user }) {
     }
 
     return result;
-  }, [products, searchQuery, selectedShop, selectedCity, minPrice, maxPrice, sortBy]);
+  }, [products, searchQuery, selectedShop, selectedCity, minPrice, maxPrice, sortBy, user?.id, ownerShopIds]);
 
   const uniqueCities = useMemo(() => {
     const cities = new Set(shops.map(shop => shop.city).filter(Boolean));
@@ -249,7 +271,14 @@ export default function Catalog({ user }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
         {filteredAndSortedProducts.length > 0 ? (
-          filteredAndSortedProducts.map(product => <ProductCard key={product.id} product={product} user={user} />)
+          filteredAndSortedProducts.map(product => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              user={user}
+              ownerShopIds={ownerShopIds}
+            />
+          ))
         ) : (
           <p style={{ textAlign: 'center', gridColumn: '1/-1', color: '#999', fontSize: '1.1rem', marginTop: '40px', padding: '40px' }}>{t('catalog.notFound')}</p>
         )}
