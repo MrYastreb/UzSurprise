@@ -114,7 +114,7 @@ function App() {
 
     init();
 
-    // ✅ Обрабатываем ВСЕ важные события
+    // ✅ Обрабатываем ВСЕ важные события (не только SIGNED_IN)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
 
@@ -133,7 +133,7 @@ function App() {
       }
     });
 
-    // ✅ Принудительное обновление сессии при возврате вкладки
+    // ✅ Принудительное восстановление сессии при возврате вкладки
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible' && mounted) {
         try {
