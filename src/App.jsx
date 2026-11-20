@@ -1,6 +1,6 @@
 // src/App.jsx
 import { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Navigation from './components/Navigation';
 import ShopPage from './pages/ShopPage';
@@ -46,7 +46,6 @@ function App() {
         }
         return;
       }
-
       try {
         const userEmail = sessionUser.email;
         const { data: userData } = await supabase
@@ -70,7 +69,6 @@ function App() {
             .select('*')
             .eq('shop_id', shop.id)
             .maybeSingle();
-
           if (!walletError && wallet) {
             shopsWithWallets.push({ ...shop, wallet });
           } else {
@@ -86,7 +84,7 @@ function App() {
             isSeller: shopsWithWallets.length > 0,
             shops: shopsWithWallets
           });
-          if (shopsWithWallets[0] && !activeShop) {
+          if (shopsWithWallets[0]) {
             setActiveShop(shopsWithWallets[0]);
           }
         }
@@ -99,12 +97,10 @@ function App() {
 
     const init = async () => {
       try {
-        // Защитный тайм-аут 4 секунды, чтобы приложение никогда не зависало на экране загрузки
         const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise((_, reject) => 
+        const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('Session timeout')), 4000)
         );
-
         const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
         await initUserSession(session?.user);
       } catch (error) {
@@ -118,26 +114,50 @@ function App() {
 
     init();
 
-    // Слушатель изменений авторизации (автоматически восстанавливает стейт при возврате из Telegram / фона)
+    // ✅ ИСПРАВЛЕНО: обрабатываем ВСЕ важные события
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
+
       if (event === 'SIGNED_OUT' || !session) {
         setUser(null);
         setActiveShop(null);
         setIsSellerMode(false);
         setLoading(false);
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || session?.user) {
+      } else if (
+        event === 'SIGNED_IN' ||
+        event === 'TOKEN_REFRESHED' ||
+        event === 'INITIAL_SESSION' ||
+        session?.user
+      ) {
         await initUserSession(session?.user);
       }
     });
 
+    // ✅ ДОБАВЛЕНО: принудительное обновление сессии при возврате вкладки
+    const handleVisibilityChange = async () => {
+      if (document.visibilityState === 'visible' && mounted) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.user) {
+            await initUserSession(session.user);
+          }
+        } catch (error) {
+          console.warn('Ошибка восстановления сессии при возврате вкладки:', error.message);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       mounted = false;
       subscription?.unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
   const handleToggleShop = (shop) => setActiveShop(shop);
+
   const handleAddShop = async (newShop) => {
     try {
       const { data: wallet } = await supabase
@@ -225,22 +245,18 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
     const countUnreadMessages = async () => {
       try {
         let conversationIds = [];
-
         if (user.isSeller && activeShop) {
           const { data: orders } = await supabase
             .from('orders')
             .select('buyer_id')
             .eq('shop_id', activeShop.id);
-          
           if (orders && orders.length > 0) {
             conversationIds = orders.map(o => o.buyer_id);
           }
-
           const { data: directMsgs } = await supabase
             .from('messages')
             .select('conversation_id')
             .eq('recipient_id', user.id);
-
           if (directMsgs && directMsgs.length > 0) {
             conversationIds = [...conversationIds, ...directMsgs.map(m => m.conversation_id)];
           }
@@ -249,26 +265,21 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             .from('orders')
             .select('shop_id')
             .eq('buyer_id', user.id);
-          
           if (orders && orders.length > 0) {
             conversationIds = orders.map(o => o.shop_id);
           }
         }
-
         conversationIds = [...new Set(conversationIds.filter(Boolean))];
-
         if (conversationIds.length === 0) {
           setTotalUnreadCount(0);
           return;
         }
-
         const { count } = await supabase
           .from('messages')
           .select('*', { count: 'exact', head: true })
           .in('conversation_id', conversationIds)
           .eq('is_read', false)
           .neq('sender_id', user.id);
-
         setTotalUnreadCount(count || 0);
       } catch (err) {
         console.error('Ошибка подсчета непрочитанных:', err);
@@ -304,15 +315,12 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/catalog" element={<Catalog user={user} />} />
           <Route path="/shops" element={<ShopsPage user={user} />} />
           <Route path="/shops/:id" element={<ShopPage user={user} activeShop={activeShop} isSellerMode={isSellerMode} />} />
-          
           <Route path="/offer" element={<OfferPage />} />
           <Route path="/partner-offer" element={<PartnerOfferPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
-
           <Route path="/chat/:conversationId?" element={
             user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
           } />
-          
           <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/create-shop" element={
@@ -324,11 +332,9 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/edit-shop/:id" element={user ? <EditShopPage user={user} /> : <ProtectedRouteNotice />} />
           <Route path="/create-product/:shopId" element={user ? <AddProductPage user={user} /> : <ProtectedRouteNotice />} />
           <Route path="/edit-product/:id" element={user ? <EditProductPage user={user} /> : <ProtectedRouteNotice />} />
-          
           <Route path="/favorites" element={
             user ? <FavoritesPage user={user} /> : <ProtectedRouteNotice />
           } />
-
           <Route path="/cart" element={
             user && !isSellerMode ? <CheckoutPage user={user} /> : <ProtectedRouteNotice />
           } />
