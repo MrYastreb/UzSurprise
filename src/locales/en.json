@@ -174,7 +174,13 @@
     "emptySubtitleUser": "Check back later — shops will appear soon!",
     "emptySubtitleGuest": "Sign in to create your own shop",
     "addressLabel": "Address:",
-    "seller": "Seller:"
+    "seller": "Seller:",
+    "noImage": "No photo",
+    "noDescription": "No description",
+    "notSpecified": "Not specified",
+    "errorTitle": "Loading error",
+    "errorText": "Failed to load shops. Please check your internet connection.",
+    "retry": "🔄 Retry"
   },
   "myShopsPage": {
     "title": "My Shops",

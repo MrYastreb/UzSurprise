@@ -174,7 +174,13 @@
     "emptySubtitleUser": "Keyinroq kiring — dökonlar tez orada paydo böladı!",
     "emptySubtitleGuest": "Öz dökoningizni yaratiş uçun tizimga kiring",
     "addressLabel": "Manzil:",
-    "seller": "Sotuvçi:"
+    "seller": "Sotuvçi:",
+    "noImage": "Rasm yöq",
+    "noDescription": "Tavsif yöq",
+    "notSpecified": "Körsatilmagan",
+    "errorTitle": "Yuklaşda xatolik",
+    "errorText": "Dökonlarni yuklab bölmadi. Internet boğlanmasini tekşiring.",
+    "retry": "Qayta uriniş"
   },
   "myShopsPage": {
     "title": "Mening dökonlarim",
