@@ -12,7 +12,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
   const navigate = useNavigate();
   const MAX_SHOPS = 2;
 
-  const fetchShops = useCallback(async () => {
+  const fetchShops = useCallback(async (retryCount = 0) => {
     if (!user) {
       navigate('/login', { replace: true });
       return;
@@ -22,7 +22,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
       setLoading(true);
       setError(null);
 
-      // ✅ Добавлен таймаут 10 секунд
+      // ✅ Добавлен таймаут 15 секунд (для cold start Supabase FREE)
       const fetchPromise = supabase
         .from('shops')
         .select('*')
@@ -30,37 +30,25 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
         .order('created_at', { ascending: false });
 
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Shops load timeout')), 10000)
+        setTimeout(() => reject(new Error('Shops load timeout')), 15000)
       );
 
       const query = await Promise.race([fetchPromise, timeoutPromise]);
       const { data, error: shopsError } = query;
 
       if (shopsError) throw shopsError;
-
       setShops(data || []);
     } catch (err) {
       console.error('Error fetching shops:', err);
       
       // ✅ Автоматический повтор при таймауте (до 2 раз)
-      if (err.message === 'Shops load timeout') {
-        console.warn('Повторная попытка загрузки магазинов...');
+      if (err.message === 'Shops load timeout' && retryCount < 2) {
+        console.warn(`Повторная попытка загрузки магазинов (${retryCount + 1}/2)...`);
         await new Promise(resolve => setTimeout(resolve, 2000));
-        try {
-          const { data, error: shopsError } = await supabase
-            .from('shops')
-            .select('*')
-            .eq('owner_id', user.id)
-            .order('created_at', { ascending: false });
-          
-          if (shopsError) throw shopsError;
-          setShops(data || []);
-        } catch (retryErr) {
-          setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: ${retryErr.message}`);
-        }
-      } else {
-        setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: ${err.message}`);
+        return fetchShops(retryCount + 1);
       }
+      
+      setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: ${err.message}`);
     } finally {
       setLoading(false);
     }

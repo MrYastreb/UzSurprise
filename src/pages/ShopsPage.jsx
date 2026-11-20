@@ -17,7 +17,7 @@ export default function ShopsPage({ user }) {
       setLoading(true);
       setError(null);
 
-      // ✅ Увеличен таймаут с 3 до 15 секунд
+      // ✅ Увеличен таймаут с 3 до 15 секунд (для cold start Supabase FREE)
       const fetchPromise = supabase
         .from('shops')
         .select('id, name, description, address, phone, image_url, owner_id, created_at')
