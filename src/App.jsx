@@ -1,6 +1,6 @@
 // src/App.jsx
 import { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Navigation from './components/Navigation';
 import ShopPage from './pages/ShopPage';
@@ -84,7 +84,7 @@ function App() {
             isSeller: shopsWithWallets.length > 0,
             shops: shopsWithWallets
           });
-          if (shopsWithWallets[0]) {
+          if (shopsWithWallets[0] && !activeShop) {
             setActiveShop(shopsWithWallets[0]);
           }
         }
@@ -114,7 +114,6 @@ function App() {
 
     init();
 
-    // ✅ ИСПРАВЛЕНО: обрабатываем ВСЕ важные события
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
 
@@ -133,7 +132,6 @@ function App() {
       }
     });
 
-    // ✅ ДОБАВЛЕНО: принудительное обновление сессии при возврате вкладки
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible' && mounted) {
         try {
