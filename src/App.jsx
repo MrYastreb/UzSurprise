@@ -114,6 +114,7 @@ function App() {
 
     init();
 
+    // ✅ Обрабатываем ВСЕ важные события
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
 
@@ -132,6 +133,7 @@ function App() {
       }
     });
 
+    // ✅ Принудительное обновление сессии при возврате вкладки
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible' && mounted) {
         try {
@@ -140,7 +142,7 @@ function App() {
             await initUserSession(session.user);
           }
         } catch (error) {
-          console.warn('Ошибка восстановления сессии при возврате вкладки:', error.message);
+          console.warn('Ошибка восстановления сессии:', error.message);
         }
       }
     };
