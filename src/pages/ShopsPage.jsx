@@ -1,5 +1,4 @@
-// src/pages/ShopsPage.jsx
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
@@ -12,52 +11,40 @@ export default function ShopsPage({ user }) {
   const navigate = useNavigate();
 
   const currentUserId = user?.id || null;
+  const hasLoadedOnceRef = useRef(false);
 
-  const loadShops = useCallback(async ({ isBackground = false, isCancelled = () => false } = {}) => {
+  const fetchShopsList = async (showSpinner = true) => {
+    if (showSpinner) {
+      setLoading(true);
+    }
+    setError(null);
+
     try {
-      if (!isBackground) {
-        setLoading(true);
-      }
-      setError(null);
-
       const { data, error: queryError } = await supabase
         .from('shops')
         .select('id, name, description, address, phone, image_url, owner_id, created_at')
         .order('created_at', { ascending: false });
 
-      if (isCancelled()) return;
       if (queryError) throw queryError;
 
-      let filteredData = data || [];
-      if (currentUserId) {
-        filteredData = filteredData.filter((shop) => shop.owner_id !== currentUserId);
-      }
+      const list = data || [];
+      const filteredData = currentUserId
+        ? list.filter((shop) => shop.owner_id !== currentUserId)
+        : list;
 
       setShops(filteredData);
+      hasLoadedOnceRef.current = true;
     } catch (err) {
-      if (isCancelled()) return;
       console.error('Ошибка загрузки магазинов:', err);
       setError(err?.message || 'Failed to load shops');
     } finally {
-      if (!isCancelled() && !isBackground) {
-        setLoading(false);
-      }
+      setLoading(false);
     }
-  }, [currentUserId]);
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    const hasExistingShops = shops.length > 0;
-
-    loadShops({
-      isBackground: hasExistingShops,
-      isCancelled: () => cancelled
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [loadShops]);
+    fetchShopsList(!hasLoadedOnceRef.current);
+  }, [currentUserId]);
 
   if (loading && shops.length === 0) {
     return (
@@ -106,7 +93,7 @@ export default function ShopsPage({ user }) {
             {t('shopsPage.errorText') || 'Не удалось загрузить магазины. Проверьте интернет-соединение.'}
           </p>
           <button
-            onClick={() => loadShops({ isBackground: false })}
+            onClick={() => fetchShopsList(true)}
             style={{
               padding: '12px 24px',
               backgroundColor: '#e91e63',
@@ -154,7 +141,7 @@ export default function ShopsPage({ user }) {
           gap: '25px',
           margin: '20px 0'
         }}>
-          {shops.map(shop => (
+          {shops.map((shop) => (
             <div
               key={shop.id}
               style={{
