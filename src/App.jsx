@@ -432,8 +432,3 @@ function ProtectedRouteNotice() {
 }
 
 export default App;
-```[cite: 15]
-
-### Следующий шаг: прикрепите `src/pages/ShopsPage.jsx`
-
-Сам `Shops load timeout` и `Повторная попытка загрузки магазинов` находятся внутри `ShopsPage.jsx`[cite: 11, 12]. Пришлите код `src/pages/ShopsPage.jsx` — уберём этот жёсткий таймаут и дублирующие ретраи при переходе/возврате на вкладку, чтобы список магазинов загружался стабильно.
