@@ -1,5 +1,5 @@
 // src/pages/Catalog.jsx
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import ProductCard from '../components/ProductCard';
@@ -15,7 +15,7 @@ export default function Catalog({ user }) {
   const [products, setProducts] = useState([]);
   const [shops, setShops] = useState([]);
   const [categories, setCategories] = useState([]);
-  
+
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('newest');
@@ -23,9 +23,11 @@ export default function Catalog({ user }) {
   const [selectedCity, setSelectedCity] = useState('');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const currentUserId = user?.id || null;
 
   const getCategoryName = (cat) => {
     const currentLang = i18n.language;
@@ -39,34 +41,43 @@ export default function Catalog({ user }) {
   };
 
   useEffect(() => {
-    let mounted = true;
+    let cancelled = false;
+
     const fetchReferences = async () => {
       try {
-        const catsPromise = supabase.from('categories').select('*').order('name_ru');
-        const shopsPromise = supabase.from('shops').select('id, name, city, owner_id').order('name');
+        const [catsRes, shopsRes] = await Promise.all([
+          supabase.from('categories').select('*').order('name_ru'),
+          supabase.from('shops').select('id, name, city, owner_id').order('name')
+        ]);
 
-        const [catsRes, shopsRes] = await Promise.all([catsPromise, shopsPromise]);
+        if (cancelled) return;
 
-        if (mounted) {
-          setCategories(catsRes.data || []);
-          setShops(shopsRes.data || []);
+        if (!catsRes.error && catsRes.data) {
+          setCategories(catsRes.data);
+        }
+        if (!shopsRes.error && shopsRes.data) {
+          setShops(shopsRes.data);
         }
       } catch (err) {
-        console.warn('Ошибка загрузки справочников:', err);
+        if (!cancelled) {
+          console.warn('Ошибка загрузки справочников:', err);
+        }
       }
     };
+
     fetchReferences();
-    return () => { mounted = false; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    const fetchProducts = async () => {
+  const fetchProducts = useCallback(
+    async ({ isBackground = false, isCancelled = () => false } = {}) => {
       try {
-        if (mounted) {
+        if (!isBackground) {
           setLoading(true);
-          setError(null);
         }
+        setError(null);
 
         let query = supabase
           .from('products')
@@ -83,55 +94,65 @@ export default function Catalog({ user }) {
         }
 
         const { data: productsData, error: productsError } = await query;
+        if (isCancelled()) return;
         if (productsError) throw productsError;
 
-        if (mounted) {
-          setProducts(productsData || []);
-        }
+        setProducts(productsData || []);
       } catch (err) {
+        if (isCancelled()) return;
         console.warn('Ошибка загрузки товаров:', err);
-        if (mounted) {
-          setProducts([]);
-        }
+        setError(err?.message || 'Failed to load products');
       } finally {
-        if (mounted) {
+        if (!isCancelled() && !isBackground) {
           setLoading(false);
         }
       }
-    };
+    },
+    [selectedCategory]
+  );
 
-    fetchProducts();
-    return () => { mounted = false; };
-  }, [selectedCategory]);
+  useEffect(() => {
+    let cancelled = false;
+    const hasExistingProducts = products.length > 0;
+
+    fetchProducts({
+      isBackground: hasExistingProducts,
+      isCancelled: () => cancelled
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProducts]);
 
   const ownerShopIds = useMemo(() => {
-    if (!user?.id) return new Set();
+    if (!currentUserId) return new Set();
     const ids = new Set();
     shops.forEach((shop) => {
-      if (shop.owner_id === user.id) {
+      if (shop.owner_id === currentUserId) {
         ids.add(shop.id);
       }
     });
     products.forEach((product) => {
-      if (product.shops?.owner_id === user.id && product.shop_id) {
+      if (product.shops?.owner_id === currentUserId && product.shop_id) {
         ids.add(product.shop_id);
       }
     });
     return ids;
-  }, [shops, products, user?.id]);
+  }, [shops, products, currentUserId]);
 
   const filteredAndSortedProducts = useMemo(() => {
     let result = [...products];
 
-    if (user?.id) {
+    if (currentUserId) {
       result = result.filter(
-        (p) => p.shops?.owner_id !== user.id && !ownerShopIds.has(p.shop_id)
+        (p) => p.shops?.owner_id !== currentUserId && !ownerShopIds.has(p.shop_id)
       );
     }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      result = result.filter(p =>
+      result = result.filter((p) =>
         (p.name_ru && p.name_ru.toLowerCase().includes(q)) ||
         (p.name_uz && p.name_uz.toLowerCase().includes(q)) ||
         (p.description && p.description.toLowerCase().includes(q))
@@ -139,18 +160,18 @@ export default function Catalog({ user }) {
     }
 
     if (selectedShop) {
-      result = result.filter(p => p.shops.id === selectedShop);
+      result = result.filter((p) => p.shops?.id === selectedShop);
     }
 
     if (selectedCity) {
-      result = result.filter(p => p.shops.city?.toLowerCase() === selectedCity.toLowerCase());
+      result = result.filter((p) => p.shops?.city?.toLowerCase() === selectedCity.toLowerCase());
     }
 
     if (minPrice && !isNaN(parseFloat(minPrice))) {
-      result = result.filter(p => p.price >= parseFloat(minPrice));
+      result = result.filter((p) => p.price >= parseFloat(minPrice));
     }
     if (maxPrice && !isNaN(parseFloat(maxPrice))) {
-      result = result.filter(p => p.price <= parseFloat(maxPrice));
+      result = result.filter((p) => p.price <= parseFloat(maxPrice));
     }
 
     if (sortBy === 'price_asc') {
@@ -164,10 +185,10 @@ export default function Catalog({ user }) {
     }
 
     return result;
-  }, [products, searchQuery, selectedShop, selectedCity, minPrice, maxPrice, sortBy, user?.id, ownerShopIds]);
+  }, [products, searchQuery, selectedShop, selectedCity, minPrice, maxPrice, sortBy, currentUserId, ownerShopIds]);
 
   const uniqueCities = useMemo(() => {
-    const cities = new Set(shops.map(shop => shop.city).filter(Boolean));
+    const cities = new Set(shops.map((shop) => shop.city).filter(Boolean));
     return Array.from(cities).sort();
   }, [shops]);
 
@@ -180,7 +201,7 @@ export default function Catalog({ user }) {
     setSortBy('newest');
   };
 
-  if (loading) {
+  if (loading && products.length === 0) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '200px' }}>
         <div style={{ border: '4px solid #f3f3f3', borderTop: '4px solid #802c3d', borderRadius: '50%', width: '30px', height: '30px', animation: 'spin 1s linear infinite' }}></div>
@@ -189,10 +210,16 @@ export default function Catalog({ user }) {
     );
   }
 
-  if (error) {
+  if (error && products.length === 0) {
     return (
-      <div style={{ backgroundColor: '#ffdddd', color: 'red', padding: '15px', borderRadius: '8px', margin: '20px', textAlign: 'center' }}>
-        {error}
+      <div style={{ backgroundColor: '#fff3f3', color: '#d32f2f', padding: '24px', borderRadius: '8px', margin: '20px auto', maxWidth: '600px', textAlign: 'center', border: '1px solid #ffcdd2' }}>
+        <div style={{ marginBottom: '12px', fontWeight: '600' }}>{error}</div>
+        <button
+          onClick={() => fetchProducts({ isBackground: false })}
+          style={{ padding: '10px 20px', backgroundColor: '#802c3d', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
+        >
+          {t('shopsPage.retry') || 'Повторить'}
+        </button>
       </div>
     );
   }
@@ -200,7 +227,7 @@ export default function Catalog({ user }) {
   return (
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
       <h1 style={{ fontSize: '2rem', marginBottom: '10px', color: '#333', textAlign: 'center' }}>{t('catalog.title')}</h1>
-      
+
       <p style={{ textAlign: 'center', color: '#666', fontSize: '1.05rem', marginBottom: '25px', maxWidth: '700px', marginInline: 'auto', lineHeight: '1.5' }}>
         {t('catalog.subtitle')}
       </p>
@@ -235,14 +262,14 @@ export default function Catalog({ user }) {
             <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', fontSize: '0.9rem', color: '#666' }}>🏙️ {t('catalog.city')}</label>
             <select value={selectedCity} onChange={(e) => setSelectedCity(e.target.value)} style={{ width: '100%', padding: '8px 12px', border: '1px solid #ddd', borderRadius: '6px', fontSize: '0.95rem' }}>
               <option value="">{t('catalog.allCities')}</option>
-              {uniqueCities.map(city => <option key={city} value={city}>{city}</option>)}
+              {uniqueCities.map((city) => <option key={city} value={city}>{city}</option>)}
             </select>
           </div>
           <div>
             <label style={{ display: 'block', marginBottom: '5px', fontWeight: '500', fontSize: '0.9rem', color: '#666' }}>🏪 {t('catalog.shop')}</label>
             <select value={selectedShop} onChange={(e) => setSelectedShop(e.target.value)} style={{ width: '100%', padding: '8px 12px', border: '1px solid #ddd', borderRadius: '6px', fontSize: '0.95rem' }}>
               <option value="">{t('catalog.allShops')}</option>
-              {shops.map(shop => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+              {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
             </select>
           </div>
           <div>
@@ -258,7 +285,7 @@ export default function Catalog({ user }) {
 
       <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', padding: '10px 0 20px', marginBottom: '20px', borderBottom: '1px solid #eee' }}>
         <button onClick={() => setSelectedCategory(null)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === null ? '2px solid #802c3d' : '1px solid #ddd', background: selectedCategory === null ? '#f5e6e8' : '#fff', color: selectedCategory === null ? '#802c3d' : '#333', fontWeight: selectedCategory === null ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>{t('catalog.allCategories')}</button>
-        {categories.map(cat => (
+        {categories.map((cat) => (
           <button key={cat.id} onClick={() => setSelectedCategory(cat.id)} style={{ padding: '8px 16px', borderRadius: '20px', border: selectedCategory === cat.id ? '2px solid #802c3d' : '1px solid #ddd', background: selectedCategory === cat.id ? '#f5e6e8' : '#fff', color: selectedCategory === cat.id ? '#802c3d' : '#333', fontWeight: selectedCategory === cat.id ? 'bold' : 'normal', cursor: 'pointer', whiteSpace: 'nowrap' }}>
             {getCategoryName(cat)}
           </button>
@@ -271,7 +298,7 @@ export default function Catalog({ user }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
         {filteredAndSortedProducts.length > 0 ? (
-          filteredAndSortedProducts.map(product => (
+          filteredAndSortedProducts.map((product) => (
             <ProductCard
               key={product.id}
               product={product}
