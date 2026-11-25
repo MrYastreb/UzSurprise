@@ -19,6 +19,11 @@ export default function ShopsPage({ user }) {
     }
     setError(null);
 
+    const watchdogTimer = setTimeout(() => {
+      setLoading(false);
+      setError('Loading took too long');
+    }, 8000);
+
     try {
       const { data, error: queryError } = await supabase
         .from('shops')
@@ -33,11 +38,13 @@ export default function ShopsPage({ user }) {
         : list;
 
       setShops(filteredData);
+      setError(null);
       hasLoadedOnceRef.current = true;
     } catch (err) {
       console.error('Ошибка загрузки магазинов:', err);
       setError(err?.message || 'Failed to load shops');
     } finally {
+      clearTimeout(watchdogTimer);
       setLoading(false);
     }
   };
