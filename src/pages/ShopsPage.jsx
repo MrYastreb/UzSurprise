@@ -1,5 +1,5 @@
 // src/pages/ShopsPage.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
@@ -11,57 +11,55 @@ export default function ShopsPage({ user }) {
   const [error, setError] = useState(null);
   const navigate = useNavigate();
 
-  // ✅ Функция загрузки с повторной попыткой
-  const loadShops = async (retryCount = 0) => {
+  const currentUserId = user?.id || null;
+
+  const loadShops = useCallback(async ({ isBackground = false, isCancelled = () => false } = {}) => {
     try {
-      setLoading(true);
+      if (!isBackground) {
+        setLoading(true);
+      }
       setError(null);
 
-      // ✅ Увеличен таймаут с 3 до 15 секунд (для cold start Supabase FREE)
-      const fetchPromise = supabase
+      const { data, error: queryError } = await supabase
         .from('shops')
         .select('id, name, description, address, phone, image_url, owner_id, created_at')
         .order('created_at', { ascending: false });
 
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Shops load timeout')), 15000)
-      );
-
-      const query = await Promise.race([fetchPromise, timeoutPromise]);
-      const { data, error: queryError } = query;
-
+      if (isCancelled()) return;
       if (queryError) throw queryError;
 
-      // Фильтруем магазины текущего пользователя, если он авторизован
       let filteredData = data || [];
-      if (user?.id) {
-        filteredData = filteredData.filter(shop => shop.owner_id !== user.id);
+      if (currentUserId) {
+        filteredData = filteredData.filter((shop) => shop.owner_id !== currentUserId);
       }
 
       setShops(filteredData);
     } catch (err) {
+      if (isCancelled()) return;
       console.error('Ошибка загрузки магазинов:', err);
-      
-      // ✅ Автоматический повтор при таймауте (до 2 раз)
-      if (err.message === 'Shops load timeout' && retryCount < 2) {
-        console.warn(`Повторная попытка загрузки магазинов (${retryCount + 1}/2)...`);
-        await new Promise(resolve => setTimeout(resolve, 2000)); // ждём 2 секунды
-        return loadShops(retryCount + 1);
-      }
-      
-      setError(err.message);
-      setShops([]);
+      setError(err?.message || 'Failed to load shops');
     } finally {
-      setLoading(false);
+      if (!isCancelled() && !isBackground) {
+        setLoading(false);
+      }
     }
-  };
+  }, [currentUserId]);
 
   useEffect(() => {
-    loadShops();
-  }, [user]);
+    let cancelled = false;
+    const hasExistingShops = shops.length > 0;
 
-  // ✅ Экран загрузки
-  if (loading) {
+    loadShops({
+      isBackground: hasExistingShops,
+      isCancelled: () => cancelled
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadShops]);
+
+  if (loading && shops.length === 0) {
     return (
       <div style={{
         display: 'flex',
@@ -87,8 +85,7 @@ export default function ShopsPage({ user }) {
     );
   }
 
-  // ✅ Экран ошибки с кнопкой повтора
-  if (error) {
+  if (error && shops.length === 0) {
     return (
       <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
         <h1 style={{ fontSize: '2rem', marginBottom: '30px', textAlign: 'center', color: '#333' }}>
@@ -109,7 +106,7 @@ export default function ShopsPage({ user }) {
             {t('shopsPage.errorText') || 'Не удалось загрузить магазины. Проверьте интернет-соединение.'}
           </p>
           <button
-            onClick={() => loadShops()}
+            onClick={() => loadShops({ isBackground: false })}
             style={{
               padding: '12px 24px',
               backgroundColor: '#e91e63',
