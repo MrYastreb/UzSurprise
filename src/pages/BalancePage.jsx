@@ -1,10 +1,10 @@
 // src/pages/BalancePage.jsx
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
-import { 
-  subscribeToUserBalance, 
-  subscribeToShopBalance 
+import { supabase, supabaseRestGet } from '../utils/supabaseClient';
+import {
+  subscribeToUserBalance,
+  subscribeToShopBalance
 } from '../utils/balance';
 
 export default function BalancePage({ user, currentRole, currentShopId }) {
@@ -12,6 +12,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const [balance, setBalance] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [errorType, setErrorType] = useState(null); // 'no_shop' | 'fetch'
 
   // Состояния для модального окна пополнения (Покупатель)
   const [showTopUpModal, setShowTopUpModal] = useState(false);
@@ -19,90 +20,134 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const [selectedProvider, setSelectedProvider] = useState('payme'); // 'payme' | 'click' | 'paynet'
   const [isProcessing, setIsProcessing] = useState(false);
 
-  useEffect(() => {
-    const fetchBalance = async () => {
-      if (!user) {
-        setBalance(0);
-        setLoading(false);
+  const currentUserId = user?.id || null;
+  const hasLoadedOnceRef = useRef(false);
+
+  const fetchBalance = useCallback(
+    async ({ showSpinner = true, isCancelled = () => false } = {}) => {
+      if (!currentUserId) {
+        if (!isCancelled()) {
+          setBalance(0);
+          setError(null);
+          setErrorType(null);
+          setLoading(false);
+        }
         return;
       }
 
       if (currentRole === 'seller' && !currentShopId) {
-        setError(t('balancePage.noShopError'));
-        setLoading(false);
+        if (!isCancelled()) {
+          setError(t('balancePage.noShopError'));
+          setErrorType('no_shop');
+          setLoading(false);
+        }
         return;
       }
 
-      setLoading(true);
+      if (showSpinner) {
+        setLoading(true);
+      }
       setError(null);
+      setErrorType(null);
+
+      const watchdogTimer = setTimeout(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+          setError('Balansni yuklab bolmadi.');
+          setErrorType('fetch');
+        }
+      }, 8000);
 
       try {
         let balanceValue = 0;
 
         if (currentRole === 'seller' && currentShopId) {
-          const { data, error } = await supabase
-            .from('shop_wallets')
-            .select('balance')
-            .eq('shop_id', currentShopId)
-            .single();
+          const rows = await supabaseRestGet(
+            `/shop_wallets?select=balance&shop_id=eq.${encodeURIComponent(currentShopId)}&limit=1`
+          );
+          if (isCancelled()) return;
 
-          if (error && !data) {
+          const existing = Array.isArray(rows) ? rows[0] : null;
+          if (!existing) {
             const { data: newWallet } = await supabase
               .from('shop_wallets')
               .insert([{ shop_id: currentShopId, balance: 0 }], { upsert: true })
               .select()
               .single();
+            if (isCancelled()) return;
             balanceValue = newWallet?.balance || 0;
           } else {
-            balanceValue = data?.balance ?? 0;
+            balanceValue = existing?.balance ?? 0;
           }
         } else {
-          const { data, error } = await supabase
-            .from('user_wallets')
-            .select('balance')
-            .eq('user_id', user.id)
-            .single();
+          const rows = await supabaseRestGet(
+            `/user_wallets?select=balance&user_id=eq.${encodeURIComponent(currentUserId)}&limit=1`
+          );
+          if (isCancelled()) return;
 
-          if (error && !data) {
+          const existing = Array.isArray(rows) ? rows[0] : null;
+          if (!existing) {
             const { data: newWallet } = await supabase
               .from('user_wallets')
-              .insert([{ user_id: user.id, balance: 20000 }], { upsert: true })
+              .insert([{ user_id: currentUserId, balance: 20000 }], { upsert: true })
               .select()
               .single();
+            if (isCancelled()) return;
             balanceValue = newWallet?.balance || 20000;
           } else {
-            balanceValue = data?.balance ?? 0;
+            balanceValue = existing?.balance ?? 0;
           }
         }
 
         setBalance(balanceValue);
+        setError(null);
+        setErrorType(null);
+        hasLoadedOnceRef.current = true;
       } catch (err) {
+        if (isCancelled()) return;
         console.error('❌ Xatolik:', err);
         setError('Balansni yuklab bolmadi.');
+        setErrorType('fetch');
       } finally {
-        setLoading(false);
+        clearTimeout(watchdogTimer);
+        if (!isCancelled()) {
+          setLoading(false);
+        }
       }
-    };
+    },
+    [currentUserId, currentRole, currentShopId, t]
+  );
 
-    fetchBalance();
+  useEffect(() => {
+    let cancelled = false;
+
+    fetchBalance({
+      showSpinner: !hasLoadedOnceRef.current,
+      isCancelled: () => cancelled
+    });
 
     let subscription;
     if (currentRole === 'seller' && currentShopId) {
       subscription = subscribeToShopBalance(currentShopId, (newBalance) => {
-        setBalance(newBalance);
+        if (!cancelled) {
+          setBalance(newBalance);
+        }
       });
-    } else if (user) {
-      subscription = subscribeToUserBalance(user.id, (newBalance) => {
-        setBalance(newBalance);
+    } else if (currentUserId) {
+      subscription = subscribeToUserBalance(currentUserId, (newBalance) => {
+        if (!cancelled) {
+          setBalance(newBalance);
+        }
       });
     }
 
     return () => {
+      cancelled = true;
       if (subscription) {
         subscription.unsubscribe();
       }
     };
-  }, [user, currentRole, currentShopId, t]);
+  }, [currentUserId, currentRole, currentShopId, fetchBalance]);
 
   // Обработчик пополнения баланса
   const handleTopUpSubmit = async (e) => {
@@ -111,6 +156,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
 
     if (!amountNum || amountNum < 1000) {
       alert('Минимальная сумма пополнения — 1 000 UZS');
+      return;
+    }
+
+    if (!currentUserId) {
+      alert('Необходимо войти в аккаунт');
       return;
     }
 
@@ -124,7 +174,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           from_type: 'external',
           from_id: null,
           to_type: 'user',
-          to_id: user.id,
+          to_id: currentUserId,
           amount: amountNum,
           type: 'buyer_top_up',
           status: 'pending',
@@ -140,7 +190,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
 
       // 2. Формируем ссылку на платежный шлюз
       let checkoutUrl = '';
-      const merchantId = 'YOUR_MERCHANT_ID'; 
+      const merchantId = 'YOUR_MERCHANT_ID';
 
       if (selectedProvider === 'payme') {
         const paymeAmount = amountNum * 100; // в тийинах
@@ -168,7 +218,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     }
   };
 
-  if (loading) {
+  if (loading && !hasLoadedOnceRef.current) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('balancePage.loading')}</div>;
   }
 
@@ -186,20 +236,37 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           <p style={{ color: '#e65100', fontSize: '1.1rem', marginBottom: '15px' }}>
             {error}
           </p>
-          <a
-            href="/create-shop"
-            style={{
-              display: 'inline-block',
-              backgroundColor: '#e91e63',
-              color: 'white',
-              padding: '10px 20px',
-              borderRadius: '8px',
-              textDecoration: 'none',
-              fontWeight: 'bold'
-            }}
-          >
-            {t('balancePage.createShopBtn')}
-          </a>
+          {errorType === 'no_shop' ? (
+            <a
+              href="/create-shop"
+              style={{
+                display: 'inline-block',
+                backgroundColor: '#e91e63',
+                color: 'white',
+                padding: '10px 20px',
+                borderRadius: '8px',
+                textDecoration: 'none',
+                fontWeight: 'bold'
+              }}
+            >
+              {t('balancePage.createShopBtn')}
+            </a>
+          ) : (
+            <button
+              onClick={() => fetchBalance({ showSpinner: true })}
+              style={{
+                backgroundColor: '#e91e63',
+                color: 'white',
+                border: 'none',
+                padding: '10px 20px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontWeight: 'bold'
+              }}
+            >
+              🔄 {t('shopsPage.retry') || 'Повторить'}
+            </button>
+          )}
         </div>
       </div>
     );

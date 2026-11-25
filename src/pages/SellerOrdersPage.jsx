@@ -1,8 +1,8 @@
 // src/pages/SellerOrdersPage.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 import { fetchShopBalance } from '../utils/balance';
 
 // Функция для воспроизведения звука нового заказа
@@ -11,16 +11,16 @@ const playOrderSound = () => {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)();
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
-    
+
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
-    
+
     oscillator.frequency.value = 600;
     oscillator.type = 'square';
-    
+
     gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
     gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1);
-    
+
     oscillator.start(audioContext.currentTime);
     oscillator.stop(audioContext.currentTime + 1);
   } catch (err) {
@@ -57,10 +57,13 @@ export default function SellerOrdersPage({ activeShop }) {
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [notificationPermission, setNotificationPermission] = useState('default');
 
+  const activeShopId = activeShop?.id || null;
+  const hasLoadedOnceRef = useRef(false);
+
   // Запрос разрешения на уведомления
   useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().then(permission => {
+      Notification.requestPermission().then((permission) => {
         setNotificationPermission(permission);
       });
     } else if ('Notification' in window) {
@@ -68,40 +71,107 @@ export default function SellerOrdersPage({ activeShop }) {
     }
   }, []);
 
+  const refreshBalance = useCallback(async () => {
+    if (!activeShopId) return;
+    try {
+      const newBalance = await fetchShopBalance(activeShopId);
+      setBalance(newBalance);
+    } catch (err) {
+      console.warn('Ошибка обновления баланса магазина:', err);
+    }
+  }, [activeShopId]);
+
+  const fetchOrders = useCallback(
+    async ({ showSpinner = true, isCancelled = () => false } = {}) => {
+      if (!activeShopId) {
+        if (!isCancelled()) {
+          setLoading(false);
+          setOrders([]);
+        }
+        return;
+      }
+
+      if (showSpinner) {
+        setLoading(true);
+      }
+      setError(null);
+
+      const watchdogTimer = setTimeout(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+          setError('Не удалось загрузить заказы (превышено время ожидания)');
+        }
+      }, 8000);
+
+      try {
+        const path =
+          `/orders?select=id,total_amount,status,created_at,cancellation_reason,delivery_address,receiver_name,receiver_phone,delivery_city,delivery_longitude,delivery_latitude,delivery_photo_url,buyer_id,order_items(id,quantity,price,products(name_ru,image_url))` +
+          `&shop_id=eq.${encodeURIComponent(activeShopId)}&order=created_at.desc`;
+
+        const data = await supabaseRestGet(path);
+        if (isCancelled()) return;
+
+        setOrders(Array.isArray(data) ? data : []);
+        setError(null);
+        hasLoadedOnceRef.current = true;
+      } catch (err) {
+        if (isCancelled()) return;
+        console.error('Ошибка загрузки заказов продавца:', err);
+        setError('Не удалось загрузить заказы');
+      } finally {
+        clearTimeout(watchdogTimer);
+        if (!isCancelled()) {
+          setLoading(false);
+        }
+      }
+    },
+    [activeShopId]
+  );
+
   useEffect(() => {
-    if (activeShop) {
-      fetchOrders();
+    let cancelled = false;
+
+    if (activeShopId) {
+      fetchOrders({
+        showSpinner: !hasLoadedOnceRef.current,
+        isCancelled: () => cancelled
+      });
       refreshBalance();
     } else {
+      hasLoadedOnceRef.current = false;
       setLoading(false);
       setOrders([]);
     }
-  }, [activeShop]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeShopId, fetchOrders, refreshBalance]);
 
   // Real-time подписка на новые заказы
   useEffect(() => {
-    if (!activeShop) return;
+    if (!activeShopId) return;
 
     const channel = supabase
-      .channel(`shop-orders:${activeShop.id}`)
+      .channel(`shop-orders:${activeShopId}`)
       .on(
         'postgres_changes',
         {
           event: 'INSERT',
           schema: 'public',
           table: 'orders',
-          filter: `shop_id=eq.${activeShop.id}`
+          filter: `shop_id=eq.${activeShopId}`
         },
         (payload) => {
-          setOrders(prev => {
-            if (prev.some(order => order.id === payload.new.id)) {
+          setOrders((prev) => {
+            if (prev.some((order) => order.id === payload.new.id)) {
               return prev;
             }
             return [payload.new, ...prev];
           });
-          
+
           playOrderSound();
-          
+
           if (document.hidden) {
             showBrowserNotification(
               '🛒 Новый заказ!',
@@ -119,43 +189,7 @@ export default function SellerOrdersPage({ activeShop }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [activeShop]);
-
-  const refreshBalance = async () => {
-    const newBalance = await fetchShopBalance(activeShop.id);
-    setBalance(newBalance);
-  };
-
-  const fetchOrders = async () => {
-    if (!activeShop) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const { data, error } = await supabase
-        .from('orders')
-        .select(`
-          id, total_amount, status, created_at, cancellation_reason,
-          delivery_address, receiver_name, receiver_phone,
-          delivery_city, delivery_longitude, delivery_latitude,
-          delivery_photo_url,
-          buyer_id,
-          order_items(
-            id, quantity, price,
-            products(name_ru, image_url)
-          )
-        `)
-        .eq('shop_id', activeShop.id)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setOrders(data || []);
-    } catch (err) {
-      console.error('Ошибка загрузки заказов продавца:', err);
-      setError('Не удалось загрузить заказы');
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [activeShopId]);
 
   const openRejectModal = (orderId) => {
     setSelectedOrderId(orderId);
@@ -187,7 +221,7 @@ export default function SellerOrdersPage({ activeShop }) {
       setShowRejectModal(false);
       setSelectedOrderId(null);
       setRejectReason('');
-      await fetchOrders();
+      await fetchOrders({ showSpinner: false });
       await refreshBalance();
       alert('✅ Заказ отклонён, средства возвращены покупателю.');
     } catch (err) {
@@ -208,12 +242,12 @@ export default function SellerOrdersPage({ activeShop }) {
       return;
     }
     try {
-      const { error } = await supabase.rpc('update_order_status', {
+      const { error: statusError } = await supabase.rpc('update_order_status', {
         p_order_id: orderId,
         p_new_status: newStatus
       });
-      if (error) throw error;
-      await fetchOrders();
+      if (statusError) throw statusError;
+      await fetchOrders({ showSpinner: false });
       await refreshBalance();
     } catch (err) {
       console.error('Ошибка обновления статуса:', err);
@@ -248,12 +282,12 @@ export default function SellerOrdersPage({ activeShop }) {
         .from('delivery-photos')
         .getPublicUrl(fileName);
 
-      const { data, error } = await supabase.rpc('complete_order_delivery', {
+      const { data, error: completeError } = await supabase.rpc('complete_order_delivery', {
         p_order_id: deliveryOrderId,
         p_delivery_photo_url: publicUrl
       });
 
-      if (error) throw error;
+      if (completeError) throw completeError;
 
       if (!data?.success) {
         alert('Ошибка: ' + data?.error);
@@ -263,7 +297,7 @@ export default function SellerOrdersPage({ activeShop }) {
       setShowDeliveryModal(false);
       setDeliveryOrderId(null);
       setDeliveryPhotoFile(null);
-      await fetchOrders();
+      await fetchOrders({ showSpinner: false });
       await refreshBalance();
 
       alert(
@@ -320,7 +354,7 @@ export default function SellerOrdersPage({ activeShop }) {
     return <span style={{ color: config.color, fontWeight: 'bold' }}>{config.text}</span>;
   };
 
-  const filteredOrders = orders.filter(order => {
+  const filteredOrders = orders.filter((order) => {
     if (activeTab === 'active') {
       return ['created', 'paid', 'shipped'].includes(order.status);
     } else {
@@ -328,16 +362,15 @@ export default function SellerOrdersPage({ activeShop }) {
     }
   });
 
-  // Если у пользователя нет выбранного магазина, показываем красивую заглушку вместо редиректа на каталог
   if (!activeShop) {
     return (
       <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto', boxSizing: 'border-box' }}>
         <h1 style={{ fontSize: '1.75rem', marginBottom: '20px', color: '#333' }}>Заказы</h1>
-        <div style={{ 
-          textAlign: 'center', 
-          padding: '60px 20px', 
-          backgroundColor: 'white', 
-          borderRadius: '12px', 
+        <div style={{
+          textAlign: 'center',
+          padding: '60px 20px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
           border: '2px dashed #e91e63',
           boxShadow: '0 2px 8px rgba(0,0,0,0.05)'
         }}>
@@ -364,8 +397,30 @@ export default function SellerOrdersPage({ activeShop }) {
     );
   }
 
-  if (loading) {
+  if (loading && orders.length === 0) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>Загрузка заказов магазина...</div>;
+  }
+
+  if (error && orders.length === 0) {
+    return (
+      <div style={{ padding: '30px', textAlign: 'center', color: '#d32f2f' }}>
+        <div style={{ marginBottom: '15px' }}>{error}</div>
+        <button
+          onClick={() => fetchOrders({ showSpinner: true })}
+          style={{
+            padding: '10px 20px',
+            backgroundColor: '#e91e63',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer',
+            fontWeight: '600'
+          }}
+        >
+          🔄 {t('shopsPage.retry') || 'Повторить'}
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -431,7 +486,7 @@ export default function SellerOrdersPage({ activeShop }) {
           <p style={{ fontSize: '1.1rem' }}>{t('sellerOrdersPage.noOrders')}</p>
         </div>
       ) : (
-        filteredOrders.map(order => {
+        filteredOrders.map((order) => {
           const orderItem = order.order_items?.[0];
           const product = orderItem?.products;
           return (

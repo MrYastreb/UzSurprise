@@ -1,8 +1,8 @@
 // src/pages/ManageShopsPage.jsx
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 
 export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
   const { t } = useTranslation();
@@ -12,50 +12,66 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
   const navigate = useNavigate();
   const MAX_SHOPS = 2;
 
-  const fetchShops = useCallback(async (retryCount = 0) => {
-    if (!user) {
-      navigate('/login', { replace: true });
-      return;
-    }
+  const currentUserId = user?.id || null;
+  const hasLoadedOnceRef = useRef(false);
 
-    try {
-      setLoading(true);
+  const fetchShops = useCallback(
+    async ({ showSpinner = true, isCancelled = () => false } = {}) => {
+      if (!currentUserId) {
+        if (!isCancelled()) {
+          setLoading(false);
+          navigate('/login', { replace: true });
+        }
+        return;
+      }
+
+      if (showSpinner) {
+        setLoading(true);
+      }
       setError(null);
 
-      // ✅ Добавлен таймаут 15 секунд (для cold start Supabase FREE)
-      const fetchPromise = supabase
-        .from('shops')
-        .select('*')
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: false });
+      const watchdogTimer = setTimeout(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+          setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: Loading took too long`);
+        }
+      }, 8000);
 
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Shops load timeout')), 15000)
-      );
+      try {
+        const path =
+          `/shops?select=*&owner_id=eq.${encodeURIComponent(currentUserId)}&order=created_at.desc`;
 
-      const query = await Promise.race([fetchPromise, timeoutPromise]);
-      const { data, error: shopsError } = query;
+        const data = await supabaseRestGet(path);
+        if (isCancelled()) return;
 
-      if (shopsError) throw shopsError;
-      setShops(data || []);
-    } catch (err) {
-      console.error('Error fetching shops:', err);
-      
-      // ✅ Автоматический повтор при таймауте (до 2 раз)
-      if (err.message === 'Shops load timeout' && retryCount < 2) {
-        console.warn(`Повторная попытка загрузки магазинов (${retryCount + 1}/2)...`);
-        await new Promise(resolve => setTimeout(resolve, 2000));
-        return fetchShops(retryCount + 1);
+        setShops(Array.isArray(data) ? data : []);
+        setError(null);
+        hasLoadedOnceRef.current = true;
+      } catch (err) {
+        if (isCancelled()) return;
+        console.error('Error fetching shops:', err);
+        setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: ${err?.message || 'Unknown error'}`);
+      } finally {
+        clearTimeout(watchdogTimer);
+        if (!isCancelled()) {
+          setLoading(false);
+        }
       }
-      
-      setError(`${t('myShopsPage.errorText') || 'Ошибка загрузки'}: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [user, navigate, t]);
+    },
+    [currentUserId, navigate, t]
+  );
 
   useEffect(() => {
-    fetchShops();
+    let cancelled = false;
+
+    fetchShops({
+      showSpinner: !hasLoadedOnceRef.current,
+      isCancelled: () => cancelled
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [fetchShops]);
 
   const handleCreateNewShop = () => {
@@ -72,18 +88,18 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
     try {
       await supabase.from('products').delete().eq('shop_id', shopId);
       await supabase.from('shop_wallets').delete().eq('shop_id', shopId);
-      
-      const { data, error: deleteError } = await supabase
+
+      const { error: deleteError } = await supabase
         .from('shops')
         .delete()
         .eq('id', shopId)
         .select();
-      
+
       if (deleteError) throw deleteError;
-      
-      setShops(prev => prev.filter(s => s.id !== shopId));
+
+      setShops((prev) => prev.filter((s) => s.id !== shopId));
       alert(t('myShopsPage.deletedSuccess'));
-      
+
       if (activeShop?.id === shopId && onShopSelect) {
         onShopSelect(null);
       }
@@ -93,8 +109,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
     }
   };
 
-  // ✅ Экран загрузки
-  if (loading) {
+  if (loading && shops.length === 0) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '300px', gap: '15px' }}>
         <div style={{ border: '4px solid #f3f3f3', borderTop: '4px solid #e91e63', borderRadius: '50%', width: '40px', height: '40px', animation: 'spin 1s linear infinite' }}></div>
@@ -104,8 +119,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
     );
   }
 
-  // ✅ Экран ошибки с кнопкой повтора
-  if (error) {
+  if (error && shops.length === 0) {
     return (
       <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
         <h1 style={{ fontSize: '2rem', marginBottom: '30px', textAlign: 'center', color: '#333' }}>
@@ -126,7 +140,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
             {error}
           </p>
           <button
-            onClick={() => fetchShops()}
+            onClick={() => fetchShops({ showSpinner: true })}
             style={{
               padding: '12px 24px',
               backgroundColor: '#e91e63',
@@ -191,7 +205,7 @@ export default function ManageShopsPage({ user, activeShop, onShopSelect }) {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '25px', margin: '20px 0' }}>
-          {shops.map(shop => (
+          {shops.map((shop) => (
             <div
               key={shop.id}
               style={{

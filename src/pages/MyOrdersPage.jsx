@@ -1,8 +1,8 @@
 // src/pages/MyOrdersPage.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 import { fetchUserBalance } from '../utils/balance';
 
 export default function MyOrdersPage({ user }) {
@@ -14,48 +14,88 @@ export default function MyOrdersPage({ user }) {
   const [balance, setBalance] = useState(0);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (user) {
-      fetchOrders();
-      refreshBalance();
-    }
-  }, [user]);
+  const currentUserId = user?.id || null;
+  const hasLoadedOnceRef = useRef(false);
 
-  const refreshBalance = async () => {
-    const newBalance = await fetchUserBalance(user.id);
-    setBalance(newBalance);
-  };
-
-  const fetchOrders = async () => {
+  const refreshBalance = useCallback(async () => {
+    if (!currentUserId) return;
     try {
-      setLoading(true);
-      setError(null);
-      const { data, error } = await supabase
-        .from('orders')
-        .select(`
-          id, total_amount, status, created_at, cancellation_reason,
-          delivery_photo_url,
-          shops(name),
-          order_items(
-            id, quantity, price,
-            products(name_ru, image_url)
-          )
-        `)
-        .eq('buyer_id', user.id)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setOrders(data || []);
+      const newBalance = await fetchUserBalance(currentUserId);
+      setBalance(newBalance);
     } catch (err) {
-      console.error('Ошибка загрузки заказов:', err);
-      setError(t('myOrdersPage.errorText'));
-    } finally {
+      console.warn('Ошибка обновления баланса:', err);
+    }
+  }, [currentUserId]);
+
+  const fetchOrders = useCallback(
+    async ({ showSpinner = true, isCancelled = () => false } = {}) => {
+      if (!currentUserId) {
+        if (!isCancelled()) {
+          setOrders([]);
+          setError(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (showSpinner) {
+        setLoading(true);
+      }
+      setError(null);
+
+      const watchdogTimer = setTimeout(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+          setError(t('myOrdersPage.errorText'));
+        }
+      }, 8000);
+
+      try {
+        const path =
+          `/orders?select=id,total_amount,status,created_at,cancellation_reason,delivery_photo_url,shops(name),order_items(id,quantity,price,products(name_ru,image_url))` +
+          `&buyer_id=eq.${encodeURIComponent(currentUserId)}&order=created_at.desc`;
+
+        const data = await supabaseRestGet(path);
+        if (isCancelled()) return;
+
+        setOrders(Array.isArray(data) ? data : []);
+        setError(null);
+        hasLoadedOnceRef.current = true;
+      } catch (err) {
+        if (isCancelled()) return;
+        console.error('Ошибка загрузки заказов:', err);
+        setError(t('myOrdersPage.errorText'));
+      } finally {
+        clearTimeout(watchdogTimer);
+        if (!isCancelled()) {
+          setLoading(false);
+        }
+      }
+    },
+    [currentUserId, t]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (currentUserId) {
+      fetchOrders({
+        showSpinner: !hasLoadedOnceRef.current,
+        isCancelled: () => cancelled
+      });
+      refreshBalance();
+    } else {
+      setOrders([]);
       setLoading(false);
     }
-  };
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, fetchOrders, refreshBalance]);
 
   const handleCancelOrder = async (orderId) => {
-    const order = orders.find(o => o.id === orderId);
+    const order = orders.find((o) => o.id === orderId);
     if (!order || !['created', 'paid'].includes(order.status)) {
       alert(t('myOrdersPage.cannotCancel'));
       return;
@@ -73,7 +113,7 @@ export default function MyOrdersPage({ user }) {
         throw refundError || new Error('Refund error');
       }
 
-      await fetchOrders();
+      await fetchOrders({ showSpinner: false });
       await refreshBalance();
       alert(t('myOrdersPage.cancelSuccess', { amount: order.total_amount }));
     } catch (err) {
@@ -119,15 +159,18 @@ export default function MyOrdersPage({ user }) {
     );
   };
 
-  if (loading) {
+  if (loading && orders.length === 0) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('myOrdersPage.loading')}</div>;
   }
 
-  if (error) {
+  if (error && orders.length === 0) {
     return (
       <div style={{ padding: '20px', textAlign: 'center', color: 'red' }}>
         {error}
-        <button onClick={fetchOrders} style={{ marginTop: '10px', padding: '8px 16px' }}>
+        <button
+          onClick={() => fetchOrders({ showSpinner: true })}
+          style={{ marginTop: '10px', padding: '8px 16px' }}
+        >
           {t('myOrdersPage.retry')}
         </button>
       </div>
@@ -156,7 +199,7 @@ export default function MyOrdersPage({ user }) {
           </button>
         </div>
       ) : (
-        orders.map(order => {
+        orders.map((order) => {
           const orderItem = order.order_items?.[0];
           const product = orderItem?.products;
           return (
