@@ -73,12 +73,19 @@ export default function Catalog({ user }) {
 
   const fetchProducts = useCallback(
     async ({ isBackground = false, isCancelled = () => false } = {}) => {
-      try {
-        if (!isBackground) {
-          setLoading(true);
-        }
-        setError(null);
+      if (!isBackground) {
+        setLoading(true);
+      }
+      setError(null);
 
+      const watchdogTimer = setTimeout(() => {
+        if (!isCancelled()) {
+          setLoading(false);
+          setError('Loading took too long');
+        }
+      }, 8000);
+
+      try {
         let query = supabase
           .from('products')
           .select(`
@@ -98,12 +105,14 @@ export default function Catalog({ user }) {
         if (productsError) throw productsError;
 
         setProducts(productsData || []);
+        setError(null);
       } catch (err) {
         if (isCancelled()) return;
         console.warn('Ошибка загрузки товаров:', err);
         setError(err?.message || 'Failed to load products');
       } finally {
-        if (!isCancelled() && !isBackground) {
+        clearTimeout(watchdogTimer);
+        if (!isCancelled()) {
           setLoading(false);
         }
       }
