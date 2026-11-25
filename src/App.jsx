@@ -1,5 +1,5 @@
 // src/App.jsx
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import Navigation from './components/Navigation';
@@ -27,86 +27,117 @@ import PartnerOfferPage from './pages/PartnerOfferPage';
 import PrivacyPage from './pages/PrivacyPage';
 import { supabase } from './utils/supabaseClient';
 
+const MAX_SHOPS = 2;
+
 function App() {
   const [user, setUser] = useState(null);
   const [activeShop, setActiveShop] = useState(null);
   const [isSellerMode, setIsSellerMode] = useState(false);
   const [loading, setLoading] = useState(true);
-  const MAX_SHOPS = 2;
+
+  const mountedRef = useRef(true);
+  const syncPromiseRef = useRef(null);
+  const lastVisibilitySyncRef = useRef(0);
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
 
-    const initUserSession = async (sessionUser) => {
+    const loadUserProfile = async (sessionUser) => {
       if (!sessionUser) {
-        if (mounted) {
+        if (mountedRef.current) {
           setUser(null);
           setActiveShop(null);
+          setIsSellerMode(false);
           setLoading(false);
         }
         return;
       }
+
       try {
         const userEmail = sessionUser.email;
-        const { data: userData } = await supabase
-          .from('users')
-          .select('*, role')
-          .eq('id', sessionUser.id)
-          .maybeSingle();
 
-        const assignedRole = userEmail === 'abduvahob.fg@gmail.com' ? 'admin' : (userData?.role || 'user');
-
-        const { data: shopsData } = await supabase
-          .from('shops')
-          .select('*')
-          .eq('owner_id', sessionUser.id)
-          .limit(MAX_SHOPS);
-
-        const shopsWithWallets = [];
-        for (const shop of (shopsData || [])) {
-          const { data: wallet, error: walletError } = await supabase
-            .from('shop_wallets')
+        const [userRes, shopsRes] = await Promise.all([
+          supabase
+            .from('users')
+            .select('*, role')
+            .eq('id', sessionUser.id)
+            .maybeSingle(),
+          supabase
+            .from('shops')
             .select('*')
-            .eq('shop_id', shop.id)
-            .maybeSingle();
-          if (!walletError && wallet) {
-            shopsWithWallets.push({ ...shop, wallet });
-          } else {
-            shopsWithWallets.push({ ...shop, wallet: null });
-          }
-        }
+            .eq('owner_id', sessionUser.id)
+            .limit(MAX_SHOPS)
+        ]);
 
-        if (mounted) {
-          setUser({
-            ...(userData || { id: sessionUser.id }),
-            email: userEmail,
-            role: assignedRole,
-            isSeller: shopsWithWallets.length > 0,
-            shops: shopsWithWallets
-          });
-          if (shopsWithWallets[0] && !activeShop) {
-            setActiveShop(shopsWithWallets[0]);
-          }
-        }
+        const userData = userRes.data;
+        const shopsData = shopsRes.data || [];
+
+        const shopsWithWallets = await Promise.all(
+          shopsData.map(async (shop) => {
+            const { data: wallet, error: walletError } = await supabase
+              .from('shop_wallets')
+              .select('*')
+              .eq('shop_id', shop.id)
+              .maybeSingle();
+
+            return {
+              ...shop,
+              wallet: !walletError && wallet ? wallet : null
+            };
+          })
+        );
+
+        if (!mountedRef.current) return;
+
+        const assignedRole =
+          userEmail === 'abduvahob.fg@gmail.com'
+            ? 'admin'
+            : (userData?.role || 'user');
+
+        setUser({
+          ...(userData || { id: sessionUser.id }),
+          email: userEmail,
+          role: assignedRole,
+          isSeller: shopsWithWallets.length > 0,
+          shops: shopsWithWallets
+        });
+
+        setActiveShop((prevShop) => {
+          if (shopsWithWallets.length === 0) return null;
+          if (!prevShop) return shopsWithWallets[0];
+          const updatedMatch = shopsWithWallets.find((s) => s.id === prevShop.id);
+          return updatedMatch || shopsWithWallets[0];
+        });
       } catch (error) {
-        console.warn('Ошибка загрузки данных профиля:', error.message);
+        console.warn('Ошибка загрузки данных профиля:', error?.message || error);
       } finally {
-        if (mounted) setLoading(false);
+        if (mountedRef.current) {
+          setLoading(false);
+        }
       }
+    };
+
+    const runSynced = (sessionUser) => {
+      if (syncPromiseRef.current) {
+        return syncPromiseRef.current;
+      }
+      const promise = loadUserProfile(sessionUser).finally(() => {
+        syncPromiseRef.current = null;
+      });
+      syncPromiseRef.current = promise;
+      return promise;
     };
 
     const init = async () => {
       try {
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Session timeout')), 4000)
-        );
-        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
-        await initUserSession(session?.user);
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (error) {
+          console.warn('Ошибка получения начальной сессии:', error.message);
+        }
+        await runSynced(session?.user || null);
       } catch (error) {
-        console.warn('Ошибка получения сессии по тайм-ауту:', error.message);
-        if (mounted) {
-          setUser(null);
+        console.warn('Ошибка инициализации сессии:', error?.message || error);
+        if (mountedRef.current) {
           setLoading(false);
         }
       }
@@ -114,43 +145,43 @@ function App() {
 
     init();
 
-    // ✅ Обрабатываем ВСЕ важные события (не только SIGNED_IN)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!mounted) return;
+      if (!mountedRef.current) return;
 
-      if (event === 'SIGNED_OUT' || !session) {
-        setUser(null);
-        setActiveShop(null);
-        setIsSellerMode(false);
-        setLoading(false);
-      } else if (
-        event === 'SIGNED_IN' ||
-        event === 'TOKEN_REFRESHED' ||
-        event === 'INITIAL_SESSION' ||
-        session?.user
-      ) {
-        await initUserSession(session?.user);
+      if (event === 'SIGNED_OUT') {
+        await runSynced(null);
+        return;
+      }
+
+      if (session?.user) {
+        await runSynced(session.user);
+      } else if (event === 'INITIAL_SESSION') {
+        await runSynced(null);
       }
     });
 
-    // ✅ Принудительное восстановление сессии при возврате вкладки
     const handleVisibilityChange = async () => {
-      if (document.visibilityState === 'visible' && mounted) {
-        try {
-          const { data: { session } } = await supabase.auth.getSession();
-          if (session?.user) {
-            await initUserSession(session.user);
-          }
-        } catch (error) {
-          console.warn('Ошибка восстановления сессии:', error.message);
+      if (document.visibilityState !== 'visible' || !mountedRef.current) return;
+
+      // Защита от частых повторных срабатываний при быстром переключении вкладок
+      const now = Date.now();
+      if (now - lastVisibilitySyncRef.current < 2000) return;
+      lastVisibilitySyncRef.current = now;
+
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user && mountedRef.current) {
+          await runSynced(session.user);
         }
+      } catch (error) {
+        console.warn('Ошибка обновления сессии при возврате на вкладку:', error?.message || error);
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
       subscription?.unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -165,11 +196,16 @@ function App() {
         .insert({ shop_id: newShop.id, balance: 0 })
         .select()
         .single();
-      setUser(prev => prev ? ({
-        ...prev,
-        shops: [{ ...newShop, wallet }, ...prev.shops].slice(0, MAX_SHOPS),
-        isSeller: true
-      }) : prev);
+
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              shops: [{ ...newShop, wallet }, ...prev.shops].slice(0, MAX_SHOPS),
+              isSeller: true
+            }
+          : prev
+      );
       setActiveShop({ ...newShop, wallet });
     } catch (error) {
       console.error('Ошибка при добавлении магазина:', error);
@@ -242,6 +278,8 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       return;
     }
 
+    let active = true;
+
     const countUnreadMessages = async () => {
       try {
         let conversationIds = [];
@@ -251,14 +289,14 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             .select('buyer_id')
             .eq('shop_id', activeShop.id);
           if (orders && orders.length > 0) {
-            conversationIds = orders.map(o => o.buyer_id);
+            conversationIds = orders.map((o) => o.buyer_id);
           }
           const { data: directMsgs } = await supabase
             .from('messages')
             .select('conversation_id')
             .eq('recipient_id', user.id);
           if (directMsgs && directMsgs.length > 0) {
-            conversationIds = [...conversationIds, ...directMsgs.map(m => m.conversation_id)];
+            conversationIds = [...conversationIds, ...directMsgs.map((m) => m.conversation_id)];
           }
         } else {
           const { data: orders } = await supabase
@@ -266,10 +304,12 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
             .select('shop_id')
             .eq('buyer_id', user.id);
           if (orders && orders.length > 0) {
-            conversationIds = orders.map(o => o.shop_id);
+            conversationIds = orders.map((o) => o.shop_id);
           }
         }
         conversationIds = [...new Set(conversationIds.filter(Boolean))];
+        if (!active) return;
+
         if (conversationIds.length === 0) {
           setTotalUnreadCount(0);
           return;
@@ -280,7 +320,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           .in('conversation_id', conversationIds)
           .eq('is_read', false)
           .neq('sender_id', user.id);
-        setTotalUnreadCount(count || 0);
+
+        if (active) {
+          setTotalUnreadCount(count || 0);
+        }
       } catch (err) {
         console.error('Ошибка подсчета непрочитанных:', err);
       }
@@ -295,6 +338,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, [user, activeShop]);
@@ -388,3 +432,8 @@ function ProtectedRouteNotice() {
 }
 
 export default App;
+```[cite: 15]
+
+### Следующий шаг: прикрепите `src/pages/ShopsPage.jsx`
+
+Сам `Shops load timeout` и `Повторная попытка загрузки магазинов` находятся внутри `ShopsPage.jsx`[cite: 11, 12]. Пришлите код `src/pages/ShopsPage.jsx` — уберём этот жёсткий таймаут и дублирующие ретраи при переходе/возврате на вкладку, чтобы список магазинов загружался стабильно.
