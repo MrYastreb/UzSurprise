@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { supabaseRestGet } from '../utils/supabaseClient';
 
 export default function ShopsPage({ user }) {
   const { t } = useTranslation();
@@ -25,14 +25,11 @@ export default function ShopsPage({ user }) {
     }, 8000);
 
     try {
-      const { data, error: queryError } = await supabase
-        .from('shops')
-        .select('id, name, description, address, phone, image_url, owner_id, created_at')
-        .order('created_at', { ascending: false });
+      const data = await supabaseRestGet(
+        '/shops?select=id,name,description,address,phone,image_url,owner_id,created_at&order=created_at.desc'
+      );
 
-      if (queryError) throw queryError;
-
-      const list = data || [];
+      const list = Array.isArray(data) ? data : [];
       const filteredData = currentUserId
         ? list.filter((shop) => shop.owner_id !== currentUserId)
         : list;

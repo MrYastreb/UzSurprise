@@ -1,7 +1,7 @@
 // src/pages/Catalog.jsx
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../utils/supabaseClient';
+import { supabaseRestGet } from '../utils/supabaseClient';
 import ProductCard from '../components/ProductCard';
 
 const CATEGORY_TRANSLATIONS = {
@@ -45,18 +45,18 @@ export default function Catalog({ user }) {
 
     const fetchReferences = async () => {
       try {
-        const [catsRes, shopsRes] = await Promise.all([
-          supabase.from('categories').select('*').order('name_ru'),
-          supabase.from('shops').select('id, name, city, owner_id').order('name')
+        const [catsData, shopsData] = await Promise.all([
+          supabaseRestGet('/categories?select=*&order=name_ru.asc'),
+          supabaseRestGet('/shops?select=id,name,city,owner_id&order=name.asc')
         ]);
 
         if (cancelled) return;
 
-        if (!catsRes.error && catsRes.data) {
-          setCategories(catsRes.data);
+        if (Array.isArray(catsData)) {
+          setCategories(catsData);
         }
-        if (!shopsRes.error && shopsRes.data) {
-          setShops(shopsRes.data);
+        if (Array.isArray(shopsData)) {
+          setShops(shopsData);
         }
       } catch (err) {
         if (!cancelled) {
@@ -86,25 +86,16 @@ export default function Catalog({ user }) {
       }, 8000);
 
       try {
-        let query = supabase
-          .from('products')
-          .select(`
-            *,
-            shops!inner (
-              id, name, city, owner_id, address, phone, image_url
-            )
-          `)
-          .order('created_at', { ascending: false });
-
+        let path =
+          '/products?select=*,shops!inner(id,name,city,owner_id,address,phone,image_url)&order=created_at.desc';
         if (selectedCategory) {
-          query = query.eq('category_id', selectedCategory);
+          path += `&category_id=eq.${encodeURIComponent(selectedCategory)}`;
         }
 
-        const { data: productsData, error: productsError } = await query;
+        const productsData = await supabaseRestGet(path);
         if (isCancelled()) return;
-        if (productsError) throw productsError;
 
-        setProducts(productsData || []);
+        setProducts(Array.isArray(productsData) ? productsData : []);
         setError(null);
       } catch (err) {
         if (isCancelled()) return;

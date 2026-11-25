@@ -23,6 +23,44 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   }
 })
 
+// Прямой REST GET к PostgREST в обход auth-lock при пробуждении вкладки
+export async function supabaseRestGet(pathWithQuery) {
+  const cleanPath = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`
+  const url = `${supabaseUrl}/rest/v1${cleanPath}`
+
+  let accessToken = supabaseAnonKey
+  try {
+    const storageKey = Object.keys(window.localStorage).find(
+      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
+    )
+    if (storageKey) {
+      const raw = window.localStorage.getItem(storageKey)
+      const parsed = raw ? JSON.parse(raw) : null
+      if (parsed?.access_token) {
+        accessToken = parsed.access_token
+      }
+    }
+  } catch {
+    // Используем anon key при недоступности localStorage
+  }
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      apikey: supabaseAnonKey,
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json'
+    }
+  })
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '')
+    throw new Error(`HTTP ${response.status}: ${errText || response.statusText}`)
+  }
+
+  return response.json()
+}
+
 // Пример получения магазинов пользователя
 export async function getUserShops(userId) {
   const { data, error } = await supabase
@@ -33,7 +71,7 @@ export async function getUserShops(userId) {
     `)
     .eq('owner_id', userId)
     .order('created_at', { ascending: false })
-  
+
   if (error) console.error('Error fetching shops:', error)
   return data
 }
