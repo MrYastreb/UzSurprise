@@ -36,7 +36,29 @@ function isPaymentSuccessful(body) {
     .trim()
     .toLowerCase();
 
-  return ['paid', 'success', 'succeeded', 'completed', 'done', 'confirmed'].includes(
+  return [
+    'paid',
+    'partially_paid',
+    'partial',
+    'success',
+    'succeeded',
+    'completed',
+    'done',
+    'confirmed'
+  ].includes(normalizedStatus);
+}
+
+function isPaymentFailed(body) {
+  if (body?.success === false) return true;
+  if (body?.status === 0 || body?.status === '0') return true;
+
+  const normalizedStatus = String(
+    body?.status ?? body?.state ?? body?.payment_status ?? ''
+  )
+    .trim()
+    .toLowerCase();
+
+  return ['failed', 'error', 'rejected', 'declined', 'cancelled', 'canceled'].includes(
     normalizedStatus
   );
 }
@@ -45,6 +67,8 @@ function extractInvoiceId(body) {
   return String(
     body?.invoice_id ??
       body?.commission_invoice_id ??
+      body?.schedule_id ??
+      body?.atmos_schedule_id ??
       body?.order_id ??
       body?.account ??
       body?.payload?.invoice_id ??
@@ -53,14 +77,16 @@ function extractInvoiceId(body) {
 }
 
 function extractExternalPaymentId(body) {
-  return String(
-    body?.transaction_id ??
-      body?.payment_id ??
-      body?.external_payment_id ??
-      body?.id ??
-      body?.payload?.transaction_id ??
-      ''
-  ).trim() || null;
+  return (
+    String(
+      body?.transaction_id ??
+        body?.payment_id ??
+        body?.external_payment_id ??
+        body?.id ??
+        body?.payload?.transaction_id ??
+        ''
+    ).trim() || null
+  );
 }
 
 function extractAmount(body) {
@@ -92,15 +118,16 @@ export default async function handler(req, res) {
     });
   }
 
-  const body = typeof req.body === 'string'
-    ? (() => {
-        try {
-          return JSON.parse(req.body);
-        } catch {
-          return null;
-        }
-      })()
-    : req.body;
+  const body =
+    typeof req.body === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(req.body);
+          } catch {
+            return null;
+          }
+        })()
+      : req.body;
 
   if (!body || typeof body !== 'object') {
     return res.status(400).json({
@@ -109,7 +136,6 @@ export default async function handler(req, res) {
     });
   }
 
-  // Проверка секрета/токена коллбэка (если задан ATMOS_CALLBACK_SECRET)
   if (callbackSecret) {
     const providedToken = extractToken(req, body);
     if (!providedToken || providedToken !== callbackSecret) {
@@ -144,10 +170,9 @@ export default async function handler(req, res) {
   });
 
   try {
-    // Проверяем существование счёта и при необходимости сверяем сумму
     const { data: invoice, error: fetchError } = await supabase
-      .from('commission_invoices')
-      .select('id, amount, status')
+      .from('shop_commission_invoices')
+      .select('id, shop_id, total_due, paid_amount, status')
       .eq('id', invoiceId)
       .maybeSingle();
 
@@ -166,43 +191,68 @@ export default async function handler(req, res) {
       });
     }
 
-    // Если ATMOS передаёт сумму (в сумах или тийинах — здесь сравниваем напрямую, при необходимости скорректируете)
+    const remainingDue = Math.max(
+      Number(invoice.total_due || 0) - Number(invoice.paid_amount || 0),
+      0
+    );
+
     if (incomingAmount !== null) {
-      const expectedAmount = Number(invoice.amount);
-      if (Math.abs(incomingAmount - expectedAmount) > 0.01) {
-        console.warn('[ATMOS Callback] Amount mismatch', {
+      if (incomingAmount <= 0) {
+        return res.status(400).json({
+          status: 0,
+          message: 'Payment amount must be greater than 0'
+        });
+      }
+      if (incomingAmount > remainingDue + 0.01) {
+        console.warn('[ATMOS Callback] Amount exceeds remaining invoice due', {
           invoiceId,
           incomingAmount,
-          expectedAmount
+          remainingDue
         });
         return res.status(400).json({
           status: 0,
-          message: 'Payment amount does not match invoice amount'
+          message: 'Payment amount exceeds remaining invoice balance'
         });
       }
     }
 
-    // Если коллбэк не об успешной оплате — подтверждаем получение без закрытия счёта
     if (!isPaymentSuccessful(body)) {
+      let nextStatus = invoice.status;
+
+      if (isPaymentFailed(body) && invoice.status !== 'paid') {
+        const { data: failedRow } = await supabase
+          .from('shop_commission_invoices')
+          .update({ status: 'failed' })
+          .eq('id', invoiceId)
+          .select('status')
+          .maybeSingle();
+
+        if (failedRow?.status) {
+          nextStatus = failedRow.status;
+        }
+      }
+
       console.info('[ATMOS Callback] Non-paid status received', {
         invoiceId,
-        status: body?.status ?? body?.state ?? null
+        rawStatus: body?.status ?? body?.state ?? body?.payment_status ?? null,
+        resultingStatus: nextStatus
       });
+
       return res.status(200).json({
         status: 1,
         message: 'Callback received',
         invoice_id: invoiceId,
-        invoice_status: invoice.status
+        invoice_status: nextStatus
       });
     }
 
-    // Идемпотентно закрываем счёт через SQL-функцию в Supabase
     const { data: updatedInvoice, error: rpcError } = await supabase.rpc(
       'mark_commission_invoice_paid',
       {
         p_invoice_id: invoiceId,
         p_external_payment_id: externalPaymentId,
-        p_payment_provider: 'atmos'
+        p_payment_provider: 'atmos',
+        p_paid_amount: incomingAmount
       }
     );
 
@@ -210,13 +260,14 @@ export default async function handler(req, res) {
       console.error('[ATMOS Callback] RPC mark_commission_invoice_paid error:', rpcError.message);
       return res.status(500).json({
         status: 0,
-        message: 'Failed to mark invoice as paid'
+        message: 'Failed to update commission invoice'
       });
     }
 
-    console.info('[ATMOS Callback] Invoice marked as paid', {
+    console.info('[ATMOS Callback] Invoice updated', {
       invoiceId,
       externalPaymentId,
+      paidAmount: updatedInvoice?.paid_amount,
       status: updatedInvoice?.status
     });
 
@@ -224,6 +275,7 @@ export default async function handler(req, res) {
       status: 1,
       message: 'Успешно',
       invoice_id: invoiceId,
+      paid_amount: updatedInvoice?.paid_amount,
       invoice_status: updatedInvoice?.status || 'paid'
     });
   } catch (err) {
