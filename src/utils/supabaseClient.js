@@ -13,13 +13,84 @@ if (!supabaseUrl || !supabaseAnonKey) {
   throw new Error('Missing Supabase configuration')
 }
 
-// Настройка единственного экземпляра с автоматическим сохранением и восстановлением сессии из URL
+// Безопасная обёртка над localStorage с fallback на память (для мобильных браузеров/WebView)
+const memoryStorage = new Map()
+
+function createSafeStorage() {
+  return {
+    getItem(key) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          return window.localStorage.getItem(key)
+        }
+      } catch {
+        // Fallback при блокировке localStorage
+      }
+      return memoryStorage.has(key) ? memoryStorage.get(key) : null
+    },
+    setItem(key, value) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(key, value)
+          return
+        }
+      } catch {
+        // Fallback при недоступности/квоте localStorage
+      }
+      memoryStorage.set(key, String(value))
+    },
+    removeItem(key) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.removeItem(key)
+        }
+      } catch {
+        // Игнорируем ошибку при удалении
+      }
+      memoryStorage.delete(key)
+    }
+  }
+}
+
+const safeStorage = createSafeStorage()
+
+// Обход Web Locks API (navigator.locks), который может зависать на мобильных устройствах
+const noOpLock = async (_name, _acquireTimeout, fn) => await fn()
+
+function readStoredAccessToken() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return null
+    }
+    const storageKey = Object.keys(window.localStorage).find(
+      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
+    )
+    if (!storageKey) return null
+
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return null
+
+    const parsed = JSON.parse(raw)
+    if (typeof parsed?.access_token === 'string' && parsed.access_token) {
+      return parsed.access_token
+    }
+    if (Array.isArray(parsed) && typeof parsed[0]?.access_token === 'string') {
+      return parsed[0].access_token
+    }
+  } catch {
+    // Используем anon key при недоступности localStorage или ошибке парсинга
+  }
+  return null
+}
+
+// Настройка единственного экземпляра с безопасным хранилищем и обходом auth-lock
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: true,
-    storage: window.localStorage
+    storage: safeStorage,
+    lock: noOpLock
   }
 })
 
@@ -27,22 +98,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
 export async function supabaseRestGet(pathWithQuery) {
   const cleanPath = pathWithQuery.startsWith('/') ? pathWithQuery : `/${pathWithQuery}`
   const url = `${supabaseUrl}/rest/v1${cleanPath}`
-
-  let accessToken = supabaseAnonKey
-  try {
-    const storageKey = Object.keys(window.localStorage).find(
-      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
-    )
-    if (storageKey) {
-      const raw = window.localStorage.getItem(storageKey)
-      const parsed = raw ? JSON.parse(raw) : null
-      if (parsed?.access_token) {
-        accessToken = parsed.access_token
-      }
-    }
-  } catch {
-    // Используем anon key при недоступности localStorage
-  }
+  const accessToken = readStoredAccessToken() || supabaseAnonKey
 
   const response = await fetch(url, {
     method: 'GET',
@@ -61,7 +117,7 @@ export async function supabaseRestGet(pathWithQuery) {
   return response.json()
 }
 
-// Пример получения магазинов пользователя
+// Получение магазинов пользователя с товарами
 export async function getUserShops(userId) {
   const { data, error } = await supabase
     .from('shops')
@@ -76,7 +132,7 @@ export async function getUserShops(userId) {
   return data
 }
 
-// Пример получения сообщений
+// Получение сообщений
 export async function getMessages(conversationId) {
   const { data, error } = await supabase
     .from('messages')
