@@ -5,6 +5,17 @@ import { useTranslation } from 'react-i18next';
 import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 import { fetchShopBalance } from '../utils/balance';
 
+const ACTION_TIMEOUT_MS = 10000;
+
+function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    })
+  ]);
+}
+
 // Функция для воспроизведения звука нового заказа
 const playOrderSound = () => {
   try {
@@ -47,6 +58,7 @@ export default function SellerOrdersPage({ activeShop }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState('active');
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const [rejectingOrderId, setRejectingOrderId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -74,7 +86,7 @@ export default function SellerOrdersPage({ activeShop }) {
   const refreshBalance = useCallback(async () => {
     if (!activeShopId) return;
     try {
-      const newBalance = await fetchShopBalance(activeShopId);
+      const newBalance = await withTimeout(fetchShopBalance(activeShopId), ACTION_TIMEOUT_MS);
       setBalance(newBalance);
     } catch (err) {
       console.warn('Ошибка обновления баланса магазина:', err);
@@ -198,7 +210,7 @@ export default function SellerOrdersPage({ activeShop }) {
   };
 
   const handleRejectOrder = async () => {
-    if (!selectedOrderId) return;
+    if (!selectedOrderId || rejectingOrderId) return;
     if (!rejectReason.trim()) {
       alert('Пожалуйста, укажите причину отмены');
       return;
@@ -206,17 +218,26 @@ export default function SellerOrdersPage({ activeShop }) {
     try {
       setRejectingOrderId(selectedOrderId);
 
-      const { data: refundResult, error: refundError } = await supabase
-        .rpc('refund_order_payment', { p_order_id: selectedOrderId });
+      const { data: refundResult, error: refundError } = await withTimeout(
+        supabase.rpc('refund_order_payment', { p_order_id: selectedOrderId }),
+        ACTION_TIMEOUT_MS
+      );
 
       if (refundError || !refundResult?.success) {
-        throw refundError || new Error('Ошибка возврата средств');
+        throw refundError || new Error(refundResult?.error || 'Ошибка возврата средств');
       }
 
-      await supabase
-        .from('orders')
-        .update({ cancellation_reason: rejectReason.trim() })
-        .eq('id', selectedOrderId);
+      const { error: updateError } = await withTimeout(
+        supabase
+          .from('orders')
+          .update({ cancellation_reason: rejectReason.trim() })
+          .eq('id', selectedOrderId),
+        ACTION_TIMEOUT_MS
+      );
+
+      if (updateError) {
+        throw updateError;
+      }
 
       setShowRejectModal(false);
       setSelectedOrderId(null);
@@ -237,21 +258,28 @@ export default function SellerOrdersPage({ activeShop }) {
       alert('Ошибка: не передан ID заказа!');
       return;
     }
+    if (updatingOrderId) return;
     if (newStatus === 'completed') {
       openDeliveryModal(orderId);
       return;
     }
     try {
-      const { error: statusError } = await supabase.rpc('update_order_status', {
-        p_order_id: orderId,
-        p_new_status: newStatus
-      });
+      setUpdatingOrderId(orderId);
+      const { error: statusError } = await withTimeout(
+        supabase.rpc('update_order_status', {
+          p_order_id: orderId,
+          p_new_status: newStatus
+        }),
+        ACTION_TIMEOUT_MS
+      );
       if (statusError) throw statusError;
       await fetchOrders({ showSpinner: false });
       await refreshBalance();
     } catch (err) {
       console.error('Ошибка обновления статуса:', err);
       alert(`Ошибка: ${err.message}`);
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -262,7 +290,7 @@ export default function SellerOrdersPage({ activeShop }) {
   };
 
   const handleConfirmDelivery = async () => {
-    if (!deliveryOrderId) return;
+    if (!deliveryOrderId || uploadingDelivery) return;
     if (!deliveryPhotoFile) {
       alert('Пожалуйста, сделайте или прикрепите фото подтверждения доставки');
       return;
@@ -272,9 +300,12 @@ export default function SellerOrdersPage({ activeShop }) {
 
       const fileExt = deliveryPhotoFile.name.split('.').pop() || 'jpg';
       const fileName = `${deliveryOrderId}_${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from('delivery-photos')
-        .upload(fileName, deliveryPhotoFile);
+      const { error: uploadError } = await withTimeout(
+        supabase.storage
+          .from('delivery-photos')
+          .upload(fileName, deliveryPhotoFile),
+        15000
+      );
 
       if (uploadError) throw uploadError;
 
@@ -282,10 +313,13 @@ export default function SellerOrdersPage({ activeShop }) {
         .from('delivery-photos')
         .getPublicUrl(fileName);
 
-      const { data, error: completeError } = await supabase.rpc('complete_order_delivery', {
-        p_order_id: deliveryOrderId,
-        p_delivery_photo_url: publicUrl
-      });
+      const { data, error: completeError } = await withTimeout(
+        supabase.rpc('complete_order_delivery', {
+          p_order_id: deliveryOrderId,
+          p_delivery_photo_url: publicUrl
+        }),
+        ACTION_TIMEOUT_MS
+      );
 
       if (completeError) throw completeError;
 
@@ -489,6 +523,8 @@ export default function SellerOrdersPage({ activeShop }) {
         filteredOrders.map((order) => {
           const orderItem = order.order_items?.[0];
           const product = orderItem?.products;
+          const isBusy = updatingOrderId === order.id || rejectingOrderId === order.id;
+
           return (
             <div
               key={order.id}
@@ -601,24 +637,26 @@ export default function SellerOrdersPage({ activeShop }) {
               {order.status === 'created' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
+                    disabled={isBusy}
                     onClick={() => updateOrderStatus(order.id, 'paid')}
                     style={{
                       width: '100%',
-                      backgroundColor: '#4caf50',
+                      backgroundColor: isBusy ? '#9e9e9e' : '#4caf50',
                       color: 'white',
                       border: 'none',
                       padding: '14px',
                       borderRadius: '8px',
-                      cursor: 'pointer',
+                      cursor: isBusy ? 'not-allowed' : 'pointer',
                       fontWeight: 'bold',
                       fontSize: '1rem',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
                   >
-                    ✅ Принять заказ
+                    {updatingOrderId === order.id ? '⏳ Сохранение...' : '✅ Принять заказ'}
                   </button>
                   <button
+                    disabled={isBusy}
                     onClick={() => openRejectModal(order.id)}
                     style={{
                       width: '100%',
@@ -627,7 +665,7 @@ export default function SellerOrdersPage({ activeShop }) {
                       border: '1px solid #ef9a9a',
                       padding: '14px',
                       borderRadius: '8px',
-                      cursor: 'pointer',
+                      cursor: isBusy ? 'not-allowed' : 'pointer',
                       fontWeight: 'bold',
                       fontSize: '1rem',
                       textAlign: 'center',
@@ -660,24 +698,26 @@ export default function SellerOrdersPage({ activeShop }) {
               {order.status === 'paid' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
+                    disabled={isBusy}
                     onClick={() => updateOrderStatus(order.id, 'shipped')}
                     style={{
                       width: '100%',
-                      backgroundColor: '#2196f3',
+                      backgroundColor: isBusy ? '#90caf9' : '#2196f3',
                       color: 'white',
                       border: 'none',
                       padding: '14px',
                       borderRadius: '8px',
-                      cursor: 'pointer',
+                      cursor: isBusy ? 'not-allowed' : 'pointer',
                       fontWeight: 'bold',
                       fontSize: '1rem',
                       textAlign: 'center',
                       boxSizing: 'border-box'
                     }}
                   >
-                    📦 Отправить заказ
+                    {updatingOrderId === order.id ? '⏳ Отправка...' : '📦 Отправить заказ'}
                   </button>
                   <button
+                    disabled={isBusy}
                     onClick={() => openRejectModal(order.id)}
                     style={{
                       width: '100%',
@@ -686,7 +726,7 @@ export default function SellerOrdersPage({ activeShop }) {
                       border: '1px solid #ef9a9a',
                       padding: '14px',
                       borderRadius: '8px',
-                      cursor: 'pointer',
+                      cursor: isBusy ? 'not-allowed' : 'pointer',
                       fontWeight: 'bold',
                       fontSize: '1rem',
                       textAlign: 'center',
@@ -719,6 +759,7 @@ export default function SellerOrdersPage({ activeShop }) {
               {order.status === 'shipped' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
+                    disabled={isBusy || uploadingDelivery}
                     onClick={() => openDeliveryModal(order.id)}
                     style={{
                       width: '100%',
@@ -800,7 +841,11 @@ export default function SellerOrdersPage({ activeShop }) {
             />
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => setShowRejectModal(false)}
+                onClick={() => {
+                  if (!rejectingOrderId) {
+                    setShowRejectModal(false);
+                  }
+                }}
                 style={{
                   padding: '8px 16px',
                   borderRadius: '8px',
@@ -820,7 +865,7 @@ export default function SellerOrdersPage({ activeShop }) {
                   border: 'none',
                   backgroundColor: '#d32f2f',
                   color: 'white',
-                  cursor: 'pointer',
+                  cursor: rejectingOrderId !== null ? 'not-allowed' : 'pointer',
                   fontWeight: '500'
                 }}
               >
@@ -874,7 +919,7 @@ export default function SellerOrdersPage({ activeShop }) {
                   type="file"
                   accept="image/*"
                   onChange={(e) => {
-                    const file = e.target.files[0];
+                    const file = e.target.files?.[0];
                     if (file) {
                       setDeliveryPhotoFile(file);
                     }
@@ -890,7 +935,11 @@ export default function SellerOrdersPage({ activeShop }) {
             )}
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => setShowDeliveryModal(false)}
+                onClick={() => {
+                  if (!uploadingDelivery) {
+                    setShowDeliveryModal(false);
+                  }
+                }}
                 style={{
                   padding: '10px 16px',
                   borderRadius: '8px',
@@ -910,7 +959,7 @@ export default function SellerOrdersPage({ activeShop }) {
                   border: 'none',
                   backgroundColor: '#4caf50',
                   color: 'white',
-                  cursor: 'pointer',
+                  cursor: uploadingDelivery ? 'not-allowed' : 'pointer',
                   fontWeight: '500'
                 }}
               >

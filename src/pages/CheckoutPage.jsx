@@ -5,6 +5,17 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 
+const CHECKOUT_TIMEOUT_MS = 10000;
+
+function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    })
+  ]);
+}
+
 export default function CheckoutPage({ user }) {
   const { t } = useTranslation();
   const [cart, setCart] = useState([]);
@@ -27,20 +38,36 @@ export default function CheckoutPage({ user }) {
 
   // Загрузка корзины из базы данных Supabase (с fallback на localStorage для гостей)
   useEffect(() => {
+    let cancelled = false;
+
+    const loadLocalCart = () => {
+      try {
+        const savedCart = localStorage.getItem('cart');
+        return savedCart ? JSON.parse(savedCart) : [];
+      } catch {
+        return [];
+      }
+    };
+
     const fetchCart = async () => {
       if (user?.id) {
         try {
-          const { data, error } = await supabase
-            .from('cart')
-            .select(`
-              quantity,
-              products (
-                id, name_ru, name_uz, price, image_url, shop_id, description
-              )
-            `)
-            .eq('user_id', user.id);
+          const { data, error: cartError } = await withTimeout(
+            supabase
+              .from('cart')
+              .select(`
+                quantity,
+                products (
+                  id, name_ru, name_uz, price, image_url, shop_id, description
+                )
+              `)
+              .eq('user_id', user.id),
+            CHECKOUT_TIMEOUT_MS
+          );
 
-          if (!error && data) {
+          if (cancelled) return;
+
+          if (!cartError && Array.isArray(data)) {
             const formattedCart = data
               .filter(item => item.products != null)
               .map(item => ({
@@ -51,22 +78,20 @@ export default function CheckoutPage({ user }) {
             return;
           }
         } catch (err) {
-          console.error('Ошибка загрузки корзины из БД:', err);
+          console.warn('Ошибка загрузки корзины из БД, используем локальную:', err);
         }
       }
-      
-      // Если пользователь не авторизован или ошибка БД, берем из localStorage
-      const savedCart = localStorage.getItem('cart');
-      if (savedCart) {
-        try {
-          setCart(JSON.parse(savedCart));
-        } catch (e) {
-          setCart([]);
-        }
+
+      if (!cancelled) {
+        setCart(loadLocalCart());
       }
     };
 
     fetchCart();
+
+    return () => {
+      cancelled = true;
+    };
   }, [user?.id]);
 
   // Универсальное обновление количества и сохранение в БД / localStorage
@@ -84,14 +109,25 @@ export default function CheckoutPage({ user }) {
     });
     setCart(updatedCart);
 
-    if (user?.id) {
-      await supabase
-        .from('cart')
-        .update({ quantity: newQuantity })
-        .eq('user_id', user.id)
-        .eq('product_id', productId);
-    } else {
+    try {
       localStorage.setItem('cart', JSON.stringify(updatedCart));
+    } catch {
+      // Игнорируем ошибку локального хранилища
+    }
+
+    if (user?.id) {
+      try {
+        await withTimeout(
+          supabase
+            .from('cart')
+            .update({ quantity: newQuantity })
+            .eq('user_id', user.id)
+            .eq('product_id', productId),
+          CHECKOUT_TIMEOUT_MS
+        );
+      } catch (err) {
+        console.warn('Ошибка обновления количества в БД:', err);
+      }
     }
   };
 
@@ -99,14 +135,25 @@ export default function CheckoutPage({ user }) {
     const updatedCart = cart.filter(item => item.id !== productId);
     setCart(updatedCart);
 
-    if (user?.id) {
-      await supabase
-        .from('cart')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('product_id', productId);
-    } else {
+    try {
       localStorage.setItem('cart', JSON.stringify(updatedCart));
+    } catch {
+      // Игнорируем ошибку локального хранилища
+    }
+
+    if (user?.id) {
+      try {
+        await withTimeout(
+          supabase
+            .from('cart')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('product_id', productId),
+          CHECKOUT_TIMEOUT_MS
+        );
+      } catch (err) {
+        console.warn('Ошибка удаления товара из корзины в БД:', err);
+      }
     }
   };
 
@@ -126,6 +173,7 @@ export default function CheckoutPage({ user }) {
   };
 
   const handleOrder = async () => {
+    if (loading) return;
     if (!user) { navigate('/login'); return; }
     if (!agreedToOffer) {
       setError(t('checkout.errOfferAgreement') || 'Необходимо согласие с условиями оферты');
@@ -150,44 +198,57 @@ export default function CheckoutPage({ user }) {
       setLoading(true);
       setError(null);
 
-      const { data: newOrder, error: orderError } = await supabase
-        .from('orders')
-        .insert({
-          buyer_id: user.id,
-          shop_id: item.shop_id,
-          total_amount: total,
-          platform_fee_amount: platformFee,
-          payment_status: 'pending_payment',
-          order_status: 'new',
-          receiver_name: finalName,
-          receiver_phone: finalPhone,
-          delivery_city: recipientCity,
-          delivery_address: recipientAddress.trim(),
-          delivery_longitude: deliveryCoordinates?.lon || null,
-          delivery_latitude: deliveryCoordinates?.lat || null,
-          delivery_date: deliveryDate || null,
-          gift_message: giftMessage.trim() || null
-        })
-        .select()
-        .single();
+      const { data: newOrder, error: orderError } = await withTimeout(
+        supabase
+          .from('orders')
+          .insert({
+            buyer_id: user.id,
+            shop_id: item.shop_id,
+            total_amount: total,
+            platform_fee_amount: platformFee,
+            payment_status: 'pending_payment',
+            order_status: 'new',
+            receiver_name: finalName,
+            receiver_phone: finalPhone,
+            delivery_city: recipientCity,
+            delivery_address: recipientAddress.trim(),
+            delivery_longitude: deliveryCoordinates?.lon || null,
+            delivery_latitude: deliveryCoordinates?.lat || null,
+            delivery_date: deliveryDate || null,
+            gift_message: giftMessage.trim() || null
+          })
+          .select()
+          .single(),
+        CHECKOUT_TIMEOUT_MS
+      );
 
       if (orderError) throw orderError;
       const orderId = newOrder.id;
 
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert({
-          order_id: orderId,
-          product_id: item.id,
-          quantity: item.quantity,
-          price: item.price
-        });
+      const { error: itemsError } = await withTimeout(
+        supabase
+          .from('order_items')
+          .insert({
+            order_id: orderId,
+            product_id: item.id,
+            quantity: item.quantity,
+            price: item.price
+          }),
+        CHECKOUT_TIMEOUT_MS
+      );
 
       if (itemsError) throw itemsError;
 
       // Очищаем корзину в БД и локально после успешного заказа
       if (user?.id) {
-        await supabase.from('cart').delete().eq('user_id', user.id);
+        try {
+          await withTimeout(
+            supabase.from('cart').delete().eq('user_id', user.id),
+            5000
+          );
+        } catch (clearErr) {
+          console.warn('Ошибка очистки корзины в БД после заказа:', clearErr);
+        }
       }
       localStorage.removeItem('cart');
       setCart([]);
