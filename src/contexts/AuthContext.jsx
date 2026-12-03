@@ -1,8 +1,18 @@
 // src/contexts/AuthContext.jsx
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../utils/supabaseClient';
 
 const AuthContext = createContext();
+const AUTH_TIMEOUT_MS = 6000;
+
+function withTimeout(promise, ms, fallbackValue) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      setTimeout(() => resolve(fallbackValue), ms);
+    })
+  ]);
+}
 
 export function useAuth() {
   const context = useContext(AuthContext);
@@ -16,92 +26,125 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
+  const mountedRef = useRef(true);
 
-  // Получение роли с железным приоритетом для админа по email
+  // Получение роли с приоритетом для админа по email и безопасным запросом
   const fetchUserRole = useCallback(async (userId, email) => {
     if (email === 'abduvahob.fg@gmail.com') {
       return 'admin';
     }
+    if (!userId) {
+      return 'user';
+    }
+
     try {
-      const { data, error } = await supabase
+      const rolePromise = supabase
         .from('users')
         .select('role')
         .eq('id', userId)
-        .single();
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error) {
+            console.warn('Error fetching user role:', error.message);
+            return 'user';
+          }
+          return data?.role || 'user';
+        });
 
-      if (error) {
-        console.error('Error fetching user role:', error);
-        return 'user';
-      }
-      return data?.role || 'user';
+      return await withTimeout(rolePromise, AUTH_TIMEOUT_MS, 'user');
     } catch (error) {
-      console.error('Error in fetchUserRole:', error);
+      console.warn('Error in fetchUserRole:', error?.message || error);
       return 'user';
     }
   }, []);
 
   // Инициализация аутентификации
   useEffect(() => {
+    mountedRef.current = true;
+
+    const syncAuthState = async (sessionUser, isInitial = false) => {
+      const currentUser = sessionUser ?? null;
+
+      if (mountedRef.current) {
+        setUser(currentUser);
+      }
+
+      if (!currentUser) {
+        if (mountedRef.current) {
+          setUserRole(null);
+          if (isInitial) setLoading(false);
+        }
+        return;
+      }
+
+      const role = await fetchUserRole(currentUser.id, currentUser.email);
+      if (mountedRef.current) {
+        setUserRole(role);
+        if (isInitial) setLoading(false);
+      }
+    };
+
     const initAuth = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const currentUser = session?.user ?? null;
-        setUser(currentUser);
+        const sessionPromise = supabase.auth
+          .getSession()
+          .then(({ data, error }) => {
+            if (error) {
+              console.warn('Error getting session:', error.message);
+            }
+            return data?.session?.user ?? null;
+          })
+          .catch((error) => {
+            console.warn('Session promise failed:', error?.message || error);
+            return null;
+          });
 
-        if (currentUser) {
-          const role = await fetchUserRole(currentUser.id, currentUser.email);
-          setUserRole(role);
-        } else {
-          setUserRole(null);
-        }
+        const initialUser = await withTimeout(sessionPromise, AUTH_TIMEOUT_MS, null);
+        await syncAuthState(initialUser, true);
       } catch (error) {
-        console.error('Error getting session:', error);
-      } finally {
-        setLoading(false);
+        console.error('Error in initAuth:', error);
+        if (mountedRef.current) {
+          setLoading(false);
+        }
       }
     };
 
     initAuth();
 
-    // Подписка на изменения аутентификации
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-
-      if (currentUser) {
-        const role = await fetchUserRole(currentUser.id, currentUser.email);
-        setUserRole(role);
-      } else {
-        setUserRole(null);
-      }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncAuthState(session?.user ?? null, false);
     });
 
     return () => {
-      subscription.unsubscribe();
+      mountedRef.current = false;
+      subscription?.unsubscribe();
     };
   }, [fetchUserRole]);
 
-  // Функция выхода с мгновенной очисткой
+  // Функция выхода с очисткой ключей сессии
   const logout = async () => {
     setUser(null);
     setUserRole(null);
 
     try {
-      Object.keys(localStorage).forEach((key) => {
-        if (key.includes('supabase') || key.includes('sb-') || key.includes('auth')) {
-          localStorage.removeItem(key);
-        }
-      });
-      localStorage.clear();
-      sessionStorage.clear();
+      if (typeof window !== 'undefined' && window.localStorage) {
+        Object.keys(window.localStorage).forEach((key) => {
+          if (key.includes('supabase') || key.startsWith('sb-') || key.includes('auth')) {
+            window.localStorage.removeItem(key);
+          }
+        });
+      }
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.clear();
+      }
     } catch (e) {
       console.error('Error clearing storage:', e);
     }
 
     try {
-      await supabase.auth.signOut({ scope: 'global' });
+      await withTimeout(supabase.auth.signOut({ scope: 'local' }), 3000, null);
     } catch (error) {
-      console.error('Error in server sign out:', error);
+      console.warn('Error in sign out:', error?.message || error);
     }
   };
 
