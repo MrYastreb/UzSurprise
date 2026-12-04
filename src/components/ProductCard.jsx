@@ -5,6 +5,35 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import ProductReviews from './ProductReviews';
 
+const CARD_TIMEOUT_MS = 10000;
+
+function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    })
+  ]);
+}
+
+function readLocalCart() {
+  try {
+    const raw = localStorage.getItem('cart');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalCart(items) {
+  try {
+    localStorage.setItem('cart', JSON.stringify(items));
+  } catch {
+    // Игнорируем ошибку локального хранилища
+  }
+}
+
 export default function ProductCard({ product, user, userShops, ownerShopIds, isSellerMode }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -40,24 +69,34 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
   const showButtons = user && !isOwner && !isSellerMode;
 
   useEffect(() => {
+    let cancelled = false;
+
     const checkFavoriteAndReviews = async () => {
       if (!product?.id) return;
       try {
-        if (user) {
-          const { data: favData } = await supabase
-            .from('favorites')
-            .select('id')
-            .eq('user_id', user.id)
-            .eq('product_id', product.id)
-            .maybeSingle();
+        if (user?.id) {
+          const { data: favData } = await withTimeout(
+            supabase
+              .from('favorites')
+              .select('id')
+              .eq('user_id', user.id)
+              .eq('product_id', product.id)
+              .maybeSingle(),
+            CARD_TIMEOUT_MS
+          );
 
-          if (favData) setIsFavorite(true);
+          if (!cancelled && favData) setIsFavorite(true);
         }
 
-        const { data: revData } = await supabase
-          .from('reviews')
-          .select('rating')
-          .eq('product_id', product.id);
+        const { data: revData } = await withTimeout(
+          supabase
+            .from('reviews')
+            .select('rating')
+            .eq('product_id', product.id),
+          CARD_TIMEOUT_MS
+        );
+
+        if (cancelled) return;
 
         if (revData && revData.length > 0) {
           const sum = revData.reduce((acc, item) => acc + item.rating, 0);
@@ -68,12 +107,16 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
           setReviewsCount(0);
         }
       } catch (err) {
-        console.error('Ошибка загрузки данных товара:', err);
+        console.warn('Ошибка загрузки данных товара:', err);
       }
     };
 
     checkFavoriteAndReviews();
-  }, [product.id, user, showReviewsModal]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [product.id, user?.id, showReviewsModal]);
 
   const toggleFavorite = async (e) => {
     e.stopPropagation();
@@ -85,19 +128,25 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
     setFavLoading(true);
     try {
       if (isFavorite) {
-        const { error } = await supabase
-          .from('favorites')
-          .delete()
-          .eq('user_id', user.id)
-          .eq('product_id', product.id);
+        const { error: delError } = await withTimeout(
+          supabase
+            .from('favorites')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('product_id', product.id),
+          CARD_TIMEOUT_MS
+        );
 
-        if (!error) setIsFavorite(false);
+        if (!delError) setIsFavorite(false);
       } else {
-        const { error } = await supabase
-          .from('favorites')
-          .insert({ user_id: user.id, product_id: product.id });
+        const { error: insError } = await withTimeout(
+          supabase
+            .from('favorites')
+            .insert({ user_id: user.id, product_id: product.id }),
+          CARD_TIMEOUT_MS
+        );
 
-        if (!error) setIsFavorite(true);
+        if (!insError) setIsFavorite(true);
       }
     } catch (err) {
       console.error('Ошибка переключения избранного:', err);
@@ -118,7 +167,19 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
     return new Intl.NumberFormat('ru-UZ').format(price) + ' UZS';
   };
 
+  const saveToLocalCart = () => {
+    const cart = readLocalCart();
+    const existingItem = cart.find(item => item.id === product.id);
+    if (existingItem) {
+      existingItem.quantity += 1;
+    } else {
+      cart.push({ ...product, quantity: 1 });
+    }
+    writeLocalCart(cart);
+  };
+
   const addToCart = async () => {
+    if (isAddingToCart) return;
     if (isOwner) {
       setError('Нельзя добавить в корзину товар собственного магазина');
       return;
@@ -127,44 +188,59 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
       setIsAddingToCart(true);
       setError(null);
 
+      // Сразу сохраняем в локальную корзину как страховку для мобильного браузера
+      saveToLocalCart();
+
       if (user?.id) {
-        const { data: existing } = await supabase
-          .from('cart')
-          .select('quantity')
-          .eq('user_id', user.id)
-          .eq('product_id', product.id)
-          .maybeSingle();
+        const { data: existing, error: selectError } = await withTimeout(
+          supabase
+            .from('cart')
+            .select('quantity')
+            .eq('user_id', user.id)
+            .eq('product_id', product.id)
+            .maybeSingle(),
+          CARD_TIMEOUT_MS
+        );
+
+        if (selectError) {
+          throw selectError;
+        }
 
         if (existing) {
-          await supabase
-            .from('cart')
-            .update({ quantity: existing.quantity + 1 })
-            .eq('user_id', user.id)
-            .eq('product_id', product.id);
+          const { error: updateError } = await withTimeout(
+            supabase
+              .from('cart')
+              .update({ quantity: existing.quantity + 1 })
+              .eq('user_id', user.id)
+              .eq('product_id', product.id),
+            CARD_TIMEOUT_MS
+          );
+
+          if (updateError) {
+            throw updateError;
+          }
         } else {
-          await supabase
-            .from('cart')
-            .insert({
-              user_id: user.id,
-              product_id: product.id,
-              quantity: 1
-            });
+          const { error: insertError } = await withTimeout(
+            supabase
+              .from('cart')
+              .insert({
+                user_id: user.id,
+                product_id: product.id,
+                quantity: 1
+              }),
+            CARD_TIMEOUT_MS
+          );
+
+          if (insertError) {
+            throw insertError;
+          }
         }
-      } else {
-        let cart = JSON.parse(localStorage.getItem('cart')) || [];
-        const existingItem = cart.find(item => item.id === product.id);
-        if (existingItem) {
-          existingItem.quantity += 1;
-        } else {
-          cart.push({ ...product, quantity: 1 });
-        }
-        localStorage.setItem('cart', JSON.stringify(cart));
       }
 
       alert(t('productCard.addedToCart', { name: getProductName() }));
     } catch (err) {
       console.error('Error adding to cart:', err);
-      setError(t('productCard.cartError') + err.message);
+      setError((t('productCard.cartError') || 'Ошибка корзины: ') + (err?.message || 'ошибка сети'));
     } finally {
       setIsAddingToCart(false);
     }
@@ -196,10 +272,13 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
     }
     try {
       setError(null);
-      const { error: deleteError } = await supabase
-        .from('products')
-        .delete()
-        .eq('id', product.id);
+      const { error: deleteError } = await withTimeout(
+        supabase
+          .from('products')
+          .delete()
+          .eq('id', product.id),
+        CARD_TIMEOUT_MS
+      );
 
       if (deleteError) throw deleteError;
       window.location.reload();
@@ -211,6 +290,7 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
 
   const handleReceiverSubmit = async (e) => {
     e.preventDefault();
+    if (isPlacingOrder) return;
     if (isOwner) {
       setError('Нельзя оформить заказ на товар собственного магазина');
       return;
@@ -223,9 +303,9 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
       setIsPlacingOrder(true);
       setError(null);
       const totalAmount = product.price;
-      
-      const { data: orderResult, error: orderError } = await supabase
-        .rpc('create_order', {
+
+      const { data: orderResult, error: orderError } = await withTimeout(
+        supabase.rpc('create_order', {
           p_buyer_id: user.id,
           p_shop_id: product.shop_id,
           p_amount: totalAmount,
@@ -237,25 +317,32 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
           p_delivery_latitude: null,
           p_delivery_date: null,
           p_gift_message: receiverData.comment
-        });
-        
+        }),
+        CARD_TIMEOUT_MS
+      );
+
       if (orderError) throw orderError;
       if (!orderResult?.success) {
         alert(t('productCard.orderError') + (orderResult?.error || 'Не удалось создать заказ'));
-        setIsPlacingOrder(false);
         return;
       }
       const orderId = orderResult.order_id;
-      const { error: itemsError } = await supabase
-        .from('order_items')
-        .insert({
-          order_id: orderId,
-          product_id: product.id,
-          quantity: 1,
-          price: product.price
-        });
+      const { error: itemsError } = await withTimeout(
+        supabase
+          .from('order_items')
+          .insert({
+            order_id: orderId,
+            product_id: product.id,
+            quantity: 1,
+            price: product.price
+          }),
+        CARD_TIMEOUT_MS
+      );
       if (itemsError) {
-        await supabase.rpc('refund_order_payment', { p_order_id: orderId });
+        await withTimeout(
+          supabase.rpc('refund_order_payment', { p_order_id: orderId }),
+          CARD_TIMEOUT_MS
+        );
         throw itemsError;
       }
       alert(
