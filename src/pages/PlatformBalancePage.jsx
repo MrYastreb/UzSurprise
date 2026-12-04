@@ -164,22 +164,20 @@ export default function PlatformBalancePage() {
           })
           .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0);
 
+        const paidSales = shopTodayOrders
+          .filter((o) => {
+            if (!o.commission_invoice_id) return false;
+            const inv = invoicesById.get(o.commission_invoice_id);
+            return inv && inv.status === 'paid';
+          })
+          .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0);
+
         const todayDebt =
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
-        const paidTodayInvoices = allInvoices.filter(
-          (inv) =>
-            inv.shop_id === shop.id &&
-            inv.status === 'paid' &&
-            isWithinRange(inv.created_at, startMs, endMs)
-        );
-
-        const paidTodayFromInvoices = paidTodayInvoices.reduce((sum, inv) => {
-          const amt = parseFloat(inv.paid_amount ?? inv.total_due) || 0;
-          return sum + amt;
-        }, 0);
-
-        const paidToday = Math.round(paidTodayFromInvoices * 100) / 100;
+        // Оплачено комиссии за сегодня = 5% от оплаченных сегодня продаж магазина
+        const paidToday =
+          paidSales > 0 ? Math.round(paidSales * 0.05 * 100) / 100 : 0;
 
         const latestInvoice = latestInvoiceByShop.get(shop.id) || null;
         const pendingInvoice =
@@ -306,16 +304,19 @@ export default function PlatformBalancePage() {
         parseFloat(result?.paid_amount ?? result?.amount) || expectedCommission;
 
       if (settledAmount > 0 && balanceAfterApi <= balanceBefore) {
-        const nextWalletBalance = Math.round((balanceBefore + settledAmount) * 100) / 100;
-        if (afterWallet?.id) {
-          await supabase
-            .from('platform_wallet')
-            .update({ balance: nextWalletBalance })
-            .eq('id', afterWallet.id);
-        } else {
-          await supabase
-            .from('platform_wallet')
-            .update({ balance: nextWalletBalance });
+        const { error: creditRpcError } = await supabase.rpc('add_platform_commission', {
+          p_amount: settledAmount
+        });
+
+        if (creditRpcError) {
+          console.warn('RPC add_platform_commission недоступен, пробуем прямой update:', creditRpcError);
+          const nextWalletBalance = Math.round((balanceBefore + settledAmount) * 100) / 100;
+          if (afterWallet?.id) {
+            await supabase
+              .from('platform_wallet')
+              .update({ balance: nextWalletBalance })
+              .eq('id', afterWallet.id);
+          }
         }
       }
 
