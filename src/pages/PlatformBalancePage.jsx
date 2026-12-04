@@ -175,7 +175,6 @@ export default function PlatformBalancePage() {
         const todayDebt =
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
-        // Оплачено комиссии за сегодня = 5% от оплаченных сегодня продаж магазина
         const paidToday =
           paidSales > 0 ? Math.round(paidSales * 0.05 * 100) / 100 : 0;
 
@@ -304,19 +303,13 @@ export default function PlatformBalancePage() {
         parseFloat(result?.paid_amount ?? result?.amount) || expectedCommission;
 
       if (settledAmount > 0 && balanceAfterApi <= balanceBefore) {
-        const { error: creditRpcError } = await supabase.rpc('add_platform_commission', {
-          p_amount: settledAmount
-        });
+        const { error: creditRpcError } = await withTimeout(
+          supabase.rpc('add_platform_commission', { p_amount: settledAmount }),
+          SETTLEMENT_TIMEOUT_MS
+        );
 
         if (creditRpcError) {
-          console.warn('RPC add_platform_commission недоступен, пробуем прямой update:', creditRpcError);
-          const nextWalletBalance = Math.round((balanceBefore + settledAmount) * 100) / 100;
-          if (afterWallet?.id) {
-            await supabase
-              .from('platform_wallet')
-              .update({ balance: nextWalletBalance })
-              .eq('id', afterWallet.id);
-          }
+          throw new Error(creditRpcError.message || 'Не удалось зачислить комиссию на баланс платформы');
         }
       }
 
