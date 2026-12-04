@@ -1,5 +1,5 @@
 // src/pages/PlatformBalancePage.jsx
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
@@ -29,7 +29,8 @@ export default function PlatformBalancePage() {
   const [dateLabel, setDateLabel] = useState(() => getTodayBounds().dateLabel);
   const [dataLoading, setDataLoading] = useState(true);
   const [processingShopId, setProcessingShopId] = useState(null);
-  const [statusMessage, setStatusMessage] = useState(null); // { type: 'success' | 'error', text: string }
+  const [statusMessage, setStatusMessage] = useState(null);
+  const hasLoadedOnceRef = useRef(false);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -37,24 +38,36 @@ export default function PlatformBalancePage() {
       return;
     }
 
-    if (!loading && !isAdminOrOwner) {
+    if (!loading && user && !isAdminOrOwner) {
       navigate('/');
     }
   }, [user, loading, isAdminOrOwner, navigate]);
 
-  const fetchPlatformData = useCallback(async () => {
+  const fetchPlatformData = useCallback(async ({ showSpinner = false } = {}) => {
     if (!user || !isAdminOrOwner) return;
 
-    setDataLoading(true);
+    if (showSpinner || !hasLoadedOnceRef.current) {
+      setDataLoading(true);
+    }
+
+    const watchdog = setTimeout(() => {
+      setDataLoading(false);
+      setStatusMessage((prev) =>
+        prev || {
+          type: 'error',
+          text: 'Превышено время ожидания загрузки данных платформы. Нажмите «Обновить».'
+        }
+      );
+    }, 8000);
+
     try {
       const { startMs, endMs, lookbackIso, dateLabel: todayLabel } = getTodayBounds();
       setDateLabel(todayLabel);
 
-      // 1. Баланс платформы
       const { data: wallet, error: walletError } = await supabase
         .from('platform_wallet')
         .select('balance')
-        .single();
+        .maybeSingle();
 
       if (walletError) {
         console.error('Ошибка получения баланса:', walletError);
@@ -62,7 +75,6 @@ export default function PlatformBalancePage() {
 
       const currentBalance = parseFloat(wallet?.balance) || 0;
 
-      // 2. Общее количество завершённых заказов
       const { count: txCount, error: countError } = await supabase
         .from('orders')
         .select('*', { count: 'exact', head: true })
@@ -72,7 +84,6 @@ export default function PlatformBalancePage() {
         console.error('Ошибка подсчета транзакций:', countError);
       }
 
-      // 3. Список магазинов
       const { data: shopsData, error: shopsError } = await supabase
         .from('shops')
         .select('id, name, commission_debt')
@@ -82,7 +93,6 @@ export default function PlatformBalancePage() {
         throw shopsError;
       }
 
-      // 4. Заказы за последние дни (фильтруем за сегодня 00:00 - 24:00 по completed_at || created_at)
       const { data: ordersData, error: ordersError } = await supabase
         .from('orders')
         .select(
@@ -102,7 +112,6 @@ export default function PlatformBalancePage() {
         return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
       });
 
-      // 5. Счета комиссий по магазинам
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('shop_commission_invoices')
         .select('id, shop_id, total_due, paid_amount, status, created_at')
@@ -122,7 +131,6 @@ export default function PlatformBalancePage() {
         }
       }
 
-      // 6. Агрегация по каждому магазину за сегодня
       const rows = (Array.isArray(shopsData) ? shopsData : []).map((shop) => {
         const shopTodayOrders = todayOrders.filter((o) => o.shop_id === shop.id);
 
@@ -143,9 +151,10 @@ export default function PlatformBalancePage() {
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
         const latestInvoice = latestInvoiceByShop.get(shop.id) || null;
-        const pendingInvoice = (Array.isArray(invoicesData) ? invoicesData : []).find(
-          (inv) => inv.shop_id === shop.id && inv.status === 'pending'
-        ) || null;
+        const pendingInvoice =
+          (Array.isArray(invoicesData) ? invoicesData : []).find(
+            (inv) => inv.shop_id === shop.id && inv.status === 'pending'
+          ) || null;
 
         let invoiceStatusLabel = 'Нет счёта';
         let invoiceStatusType = 'none';
@@ -176,6 +185,7 @@ export default function PlatformBalancePage() {
         totalReceived: currentBalance
       });
       setShopsSummary(rows);
+      hasLoadedOnceRef.current = true;
     } catch (err) {
       console.error('Ошибка загрузки данных платформы:', err);
       setStatusMessage({
@@ -183,13 +193,18 @@ export default function PlatformBalancePage() {
         text: err?.message || 'Ошибка загрузки данных платформы'
       });
     } finally {
+      clearTimeout(watchdog);
       setDataLoading(false);
     }
   }, [user, isAdminOrOwner]);
 
   useEffect(() => {
-    fetchPlatformData();
-  }, [fetchPlatformData]);
+    if (!loading && user && isAdminOrOwner) {
+      fetchPlatformData({ showSpinner: !hasLoadedOnceRef.current });
+    } else if (!loading && (!user || !isAdminOrOwner)) {
+      setDataLoading(false);
+    }
+  }, [loading, user, isAdminOrOwner, fetchPlatformData]);
 
   const handleCreateAndPayInvoice = async (row) => {
     if (processingShopId) return;
@@ -199,7 +214,6 @@ export default function PlatformBalancePage() {
     try {
       let invoiceId = row.pendingInvoiceId;
 
-      // Если незакрытого счёта нет — создаём через RPC create_commission_invoice
       if (!invoiceId) {
         const { data: createdInvoice, error: rpcError } = await supabase.rpc(
           'create_commission_invoice',
@@ -218,7 +232,6 @@ export default function PlatformBalancePage() {
         }
       }
 
-      // Оплачиваем счёт через API ATMOS
       const response = await fetch('/api/atmos/charge-invoice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -236,7 +249,7 @@ export default function PlatformBalancePage() {
         text: `Счёт по магазину «${row.shopName}» создан и оплачен (${invoiceId})`
       });
 
-      await fetchPlatformData();
+      await fetchPlatformData({ showSpinner: false });
     } catch (err) {
       console.error('Ошибка при создании и оплате счёта:', err);
       setStatusMessage({
@@ -248,11 +261,11 @@ export default function PlatformBalancePage() {
     }
   };
 
-  if (loading || dataLoading) {
+  if ((loading || dataLoading) && !hasLoadedOnceRef.current) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('platformBalancePage.loading')}</div>;
   }
 
-  if (!isAdminOrOwner) {
+  if (!loading && !isAdminOrOwner) {
     return <div>{t('platformBalancePage.accessDenied')}</div>;
   }
 
@@ -339,7 +352,13 @@ export default function PlatformBalancePage() {
           <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>
             Долг за сегодня (5%)
           </div>
-          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: totalTodayDebt > 0 ? '#d63384' : '#388e3c' }}>
+          <div
+            style={{
+              fontSize: '1.8rem',
+              fontWeight: 'bold',
+              color: totalTodayDebt > 0 ? '#d63384' : '#388e3c'
+            }}
+          >
             {totalTodayDebt.toLocaleString('ru-RU')} UZS
           </div>
         </div>
@@ -360,7 +379,6 @@ export default function PlatformBalancePage() {
         </div>
       )}
 
-      {/* Сводная таблица по магазинам за сегодня */}
       <div
         style={{
           backgroundColor: '#fff',
@@ -386,15 +404,16 @@ export default function PlatformBalancePage() {
           </h2>
           <button
             type="button"
-            onClick={fetchPlatformData}
-            disabled={Boolean(processingShopId)}
+            onClick={() => fetchPlatformData({ showSpinner: true })}
+            disabled={Boolean(processingShopId) || dataLoading}
             style={{
               padding: '8px 14px',
               borderRadius: '8px',
               border: '1px solid #ccc',
               backgroundColor: '#f8f9fa',
               cursor: 'pointer',
-              fontWeight: '600'
+              fontWeight: '600',
+              whiteSpace: 'nowrap'
             }}
           >
             🔄 Обновить
@@ -448,6 +467,7 @@ export default function PlatformBalancePage() {
                           borderRadius: '999px',
                           fontSize: '0.82rem',
                           fontWeight: '600',
+                          whiteSpace: 'nowrap',
                           backgroundColor:
                             row.invoiceStatusType === 'paid'
                               ? '#e8f5e9'
@@ -471,10 +491,12 @@ export default function PlatformBalancePage() {
                         disabled={!canSettle || isBusy}
                         onClick={() => handleCreateAndPayInvoice(row)}
                         style={{
-                          padding: '8px 14px',
+                          padding: '8px 12px',
                           borderRadius: '8px',
                           border: 'none',
                           fontWeight: '600',
+                          fontSize: '0.88rem',
+                          whiteSpace: 'nowrap',
                           cursor: !canSettle || isBusy ? 'not-allowed' : 'pointer',
                           backgroundColor: !canSettle ? '#e9ecef' : '#e91e63',
                           color: !canSettle ? '#868e96' : '#fff',
