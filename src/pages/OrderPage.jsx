@@ -15,6 +15,7 @@ export default function OrderPage({ user }) {
 
   // ✅ Отмена заказа через refund_order_payment
   const handleCancelOrder = async () => {
+    if (cancelling) return;
     if (!window.confirm(t('orderPage.cancelConfirm'))) {
       return;
     }
@@ -24,16 +25,20 @@ export default function OrderPage({ user }) {
       const { data: refundResult, error: refundError } = await supabase
         .rpc('refund_order_payment', { p_order_id: id });
 
-      if (refundError || !refundResult?.success) {
-        throw refundError || new Error(t('orderPage.refundError'));
+      if (refundError) {
+        throw refundError;
       }
 
-      setOrder(prev => ({ ...prev, status: 'cancelled' }));
+      if (!refundResult || refundResult.success === false) {
+        throw new Error(refundResult?.error || t('orderPage.refundError'));
+      }
 
-      alert(t('orderPage.cancelSuccess', { amount: refundResult.amount }));
+      setOrder(prev => (prev ? { ...prev, status: 'cancelled' } : prev));
+
+      alert(t('orderPage.cancelSuccess', { amount: refundResult.amount ?? order?.total_amount ?? 0 }));
     } catch (err) {
       console.error('Ошибка отмены заказа:', err);
-      alert(t('orderPage.cancelError', { error: err.message }));
+      alert(t('orderPage.cancelError', { error: err?.message || 'Ошибка' }));
     } finally {
       setCancelling(false);
     }

@@ -255,6 +255,7 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
       setError('Нельзя оформить заказ на товар собственного магазина');
       return;
     }
+    setError(null);
     setShowReceiverForm(true);
   };
 
@@ -302,7 +303,7 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
     try {
       setIsPlacingOrder(true);
       setError(null);
-      const totalAmount = product.price;
+      const totalAmount = Number(product.price) || 0;
 
       const { data: orderResult, error: orderError } = await withTimeout(
         supabase.rpc('create_order', {

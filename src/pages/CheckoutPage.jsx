@@ -191,39 +191,38 @@ export default function CheckoutPage({ user }) {
     if (!recipientAddress.trim()) { alert(t('checkout.errAddress') || 'Укажите адрес доставки'); return; }
 
     const item = cart[0];
-    const total = item.price * item.quantity;
-    const platformFee = total * 0.05; // 5% комиссия платформы
+    const total = Number(item.price) * Number(item.quantity);
 
     try {
       setLoading(true);
       setError(null);
 
-      const { data: newOrder, error: orderError } = await withTimeout(
-        supabase
-          .from('orders')
-          .insert({
-            buyer_id: user.id,
-            shop_id: item.shop_id,
-            total_amount: total,
-            platform_fee_amount: platformFee,
-            payment_status: 'pending_payment',
-            order_status: 'new',
-            receiver_name: finalName,
-            receiver_phone: finalPhone,
-            delivery_city: recipientCity,
-            delivery_address: recipientAddress.trim(),
-            delivery_longitude: deliveryCoordinates?.lon || null,
-            delivery_latitude: deliveryCoordinates?.lat || null,
-            delivery_date: deliveryDate || null,
-            gift_message: giftMessage.trim() || null
-          })
-          .select()
-          .single(),
+      const { data: orderResult, error: orderError } = await withTimeout(
+        supabase.rpc('create_order', {
+          p_buyer_id: user.id,
+          p_shop_id: item.shop_id,
+          p_amount: total,
+          p_receiver_name: finalName,
+          p_receiver_phone: finalPhone,
+          p_delivery_city: recipientCity,
+          p_delivery_address: recipientAddress.trim(),
+          p_delivery_longitude: deliveryCoordinates?.lon ?? null,
+          p_delivery_latitude: deliveryCoordinates?.lat ?? null,
+          p_delivery_date: deliveryDate || null,
+          p_gift_message: giftMessage.trim() || null
+        }),
         CHECKOUT_TIMEOUT_MS
       );
 
       if (orderError) throw orderError;
-      const orderId = newOrder.id;
+      if (!orderResult?.success) {
+        const msg = orderResult?.error || 'Не удалось создать заказ';
+        alert((t('productCard.orderError') || 'Ошибка заказа: ') + msg);
+        setError(msg);
+        return;
+      }
+
+      const orderId = orderResult.order_id;
 
       const { error: itemsError } = await withTimeout(
         supabase
@@ -237,7 +236,13 @@ export default function CheckoutPage({ user }) {
         CHECKOUT_TIMEOUT_MS
       );
 
-      if (itemsError) throw itemsError;
+      if (itemsError) {
+        await withTimeout(
+          supabase.rpc('refund_order_payment', { p_order_id: orderId }),
+          CHECKOUT_TIMEOUT_MS
+        );
+        throw itemsError;
+      }
 
       // Очищаем корзину в БД и локально после успешного заказа
       if (user?.id) {
@@ -253,7 +258,26 @@ export default function CheckoutPage({ user }) {
       localStorage.removeItem('cart');
       setCart([]);
 
-      alert(t('checkout.successAlert') || 'Заказ успешно оформлен! Ожидайте подтверждения.');
+      const formattedTotal = total.toLocaleString('ru-RU');
+      const formattedBalance =
+        orderResult.new_buyer_balance != null
+          ? Number(orderResult.new_buyer_balance).toLocaleString('ru-RU')
+          : '—';
+
+      const translated = t('checkout.successAlert', {
+        total: formattedTotal,
+        balance: formattedBalance,
+        name: item.name_ru || item.name_uz || item.name || '',
+        receiver: finalName,
+        phone: finalPhone
+      });
+
+      const finalAlertText =
+        translated && !translated.includes('{{total}}') && !translated.includes('{{balance}}')
+          ? translated
+          : `✅ Заказ оформлен!\n💰 Сумма ${formattedTotal} UZS списана с вашего баланса.\n💰 Новый баланс: ${formattedBalance} UZS`;
+
+      alert(finalAlertText);
       navigate('/my-orders');
     } catch (err) {
       console.error('❌ Ошибка оформления заказа:', err);
