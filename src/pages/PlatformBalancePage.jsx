@@ -130,7 +130,7 @@ export default function PlatformBalancePage() {
 
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('shop_commission_invoices')
-        .select('id, shop_id, total_due, paid_amount, status, created_at, paid_at')
+        .select('id, shop_id, total_due, paid_amount, status, created_at')
         .order('created_at', { ascending: false });
 
       if (invoicesError) {
@@ -167,38 +167,19 @@ export default function PlatformBalancePage() {
         const todayDebt =
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
-        // Сумма счетов, оплаченных сегодня по магазину
-        const paidTodayInvoices = allInvoices.filter((inv) => {
-          if (inv.shop_id !== shop.id || inv.status !== 'paid') return false;
-          const settledDate = inv.paid_at || inv.created_at;
-          return isWithinRange(settledDate, startMs, endMs);
-        });
+        const paidTodayInvoices = allInvoices.filter(
+          (inv) =>
+            inv.shop_id === shop.id &&
+            inv.status === 'paid' &&
+            isWithinRange(inv.created_at, startMs, endMs)
+        );
 
         const paidTodayFromInvoices = paidTodayInvoices.reduce((sum, inv) => {
           const amt = parseFloat(inv.paid_amount ?? inv.total_due) || 0;
           return sum + amt;
         }, 0);
 
-        // Резервный расчёт из оплаченных сегодня заказов, если в счетах сумма не указана
-        const paidTodayFromOrders =
-          paidTodayFromInvoices > 0
-            ? 0
-            : Math.round(
-                shopTodayOrders
-                  .filter((o) => {
-                    if (!o.commission_invoice_id) return false;
-                    const inv = invoicesById.get(o.commission_invoice_id);
-                    return inv && inv.status === 'paid';
-                  })
-                  .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0) *
-                  0.05 *
-                  100
-              ) / 100;
-
-        const paidToday =
-          paidTodayFromInvoices > 0
-            ? Math.round(paidTodayFromInvoices * 100) / 100
-            : paidTodayFromOrders;
+        const paidToday = Math.round(paidTodayFromInvoices * 100) / 100;
 
         const latestInvoice = latestInvoiceByShop.get(shop.id) || null;
         const pendingInvoice =
@@ -315,7 +296,6 @@ export default function PlatformBalancePage() {
         throw new Error(result?.message || result?.error || `Ошибка оплаты счёта (${response.status})`);
       }
 
-      // Проверяем, обновил ли бэкенд/триггер platform_wallet; если нет — зачисляем 5% комиссию
       const { data: afterWallet } = await supabase
         .from('platform_wallet')
         .select('id, balance')
