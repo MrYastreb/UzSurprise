@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import ProductReviews from './ProductReviews';
 
-const CARD_TIMEOUT_MS = 10000;
+const CARD_TIMEOUT_MS = 25000;
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
@@ -176,6 +176,7 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
       cart.push({ ...product, quantity: 1 });
     }
     writeLocalCart(cart);
+    return existingItem ? existingItem.quantity : 1;
   };
 
   const addToCart = async () => {
@@ -188,52 +189,47 @@ export default function ProductCard({ product, user, userShops, ownerShopIds, is
       setIsAddingToCart(true);
       setError(null);
 
-      // Сразу сохраняем в локальную корзину как страховку для мобильного браузера
-      saveToLocalCart();
+      // Сохраняем в локальную корзину сразу, чтобы товар не терялся при медленной сети
+      const localQty = saveToLocalCart();
 
       if (user?.id) {
-        const { data: existing, error: selectError } = await withTimeout(
-          supabase
-            .from('cart')
-            .select('quantity')
-            .eq('user_id', user.id)
-            .eq('product_id', product.id)
-            .maybeSingle(),
-          CARD_TIMEOUT_MS
-        );
-
-        if (selectError) {
-          throw selectError;
-        }
-
-        if (existing) {
-          const { error: updateError } = await withTimeout(
+        try {
+          const { data: existing, error: selectError } = await withTimeout(
             supabase
               .from('cart')
-              .update({ quantity: existing.quantity + 1 })
+              .select('quantity')
               .eq('user_id', user.id)
-              .eq('product_id', product.id),
+              .eq('product_id', product.id)
+              .maybeSingle(),
             CARD_TIMEOUT_MS
           );
 
-          if (updateError) {
-            throw updateError;
+          if (selectError) {
+            throw selectError;
           }
-        } else {
-          const { error: insertError } = await withTimeout(
+
+          const nextQuantity = existing ? existing.quantity + 1 : localQty;
+
+          const { error: upsertError } = await withTimeout(
             supabase
               .from('cart')
-              .insert({
-                user_id: user.id,
-                product_id: product.id,
-                quantity: 1
-              }),
+              .upsert(
+                {
+                  user_id: user.id,
+                  product_id: product.id,
+                  quantity: nextQuantity
+                },
+                { onConflict: 'user_id,product_id' }
+              ),
             CARD_TIMEOUT_MS
           );
 
-          if (insertError) {
-            throw insertError;
+          if (upsertError) {
+            throw upsertError;
           }
+        } catch (dbErr) {
+          // Товар уже сохранён в localStorage — не блокируем пользователя из-за таймаута БД
+          console.warn('Корзина сохранена локально, синхронизация с БД затянулась:', dbErr);
         }
       }
 
