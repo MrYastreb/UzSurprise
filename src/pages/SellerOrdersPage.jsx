@@ -298,6 +298,8 @@ export default function SellerOrdersPage({ activeShop }) {
     try {
       setUploadingDelivery(true);
 
+      const currentOrder = orders.find((o) => o.id === deliveryOrderId);
+
       const fileExt = deliveryPhotoFile.name.split('.').pop() || 'jpg';
       const fileName = `${deliveryOrderId}_${Date.now()}.${fileExt}`;
       const { error: uploadError } = await withTimeout(
@@ -328,6 +330,14 @@ export default function SellerOrdersPage({ activeShop }) {
         return;
       }
 
+      const sellerShare = parseFloat(data.seller_share) || 0;
+      const platformShare = parseFloat(data.platform_share) || 0;
+      const receivedAmount =
+        parseFloat(data.total_amount ?? data.order_amount ?? currentOrder?.total_amount) ||
+        sellerShare + platformShare;
+      const debtAmount =
+        platformShare > 0 ? platformShare : Math.round(receivedAmount * 0.05 * 100) / 100;
+
       setShowDeliveryModal(false);
       setDeliveryOrderId(null);
       setDeliveryPhotoFile(null);
@@ -336,8 +346,8 @@ export default function SellerOrdersPage({ activeShop }) {
 
       alert(
         `✅ Доставка подтверждена!\n\n` +
-        `💰 Магазин: ${data.seller_share} UZS (95%)\n` +
-        `💰 Платформа: ${data.platform_share} UZS (5%)`
+        `💰 Поступило: ${receivedAmount.toLocaleString('ru-RU')} UZS (100%)\n` +
+        `📌 Долг платформе: ${debtAmount.toLocaleString('ru-RU')} UZS (5%)`
       );
     } catch (err) {
       console.error('Ошибка подтверждения доставки:', err);

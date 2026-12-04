@@ -5,6 +5,17 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../utils/supabaseClient';
 
+const SETTLEMENT_TIMEOUT_MS = 15000;
+
+function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    })
+  ]);
+}
+
 function getTodayBounds() {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -215,9 +226,9 @@ export default function PlatformBalancePage() {
       let invoiceId = row.pendingInvoiceId;
 
       if (!invoiceId) {
-        const { data: createdInvoice, error: rpcError } = await supabase.rpc(
-          'create_commission_invoice',
-          { p_shop_id: row.shopId }
+        const { data: createdInvoice, error: rpcError } = await withTimeout(
+          supabase.rpc('create_commission_invoice', { p_shop_id: row.shopId }),
+          SETTLEMENT_TIMEOUT_MS
         );
 
         if (rpcError) {
@@ -232,11 +243,14 @@ export default function PlatformBalancePage() {
         }
       }
 
-      const response = await fetch('/api/atmos/charge-invoice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ invoice_id: invoiceId })
-      });
+      const response = await withTimeout(
+        fetch('/api/atmos/charge-invoice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ invoice_id: invoiceId })
+        }),
+        SETTLEMENT_TIMEOUT_MS
+      );
 
       const result = await response.json().catch(() => ({}));
 
