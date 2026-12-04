@@ -41,7 +41,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const hasLoadedOnceRef = useRef(false);
 
   const fetchTodaySellerStats = useCallback(async (shopId) => {
-    const { startIso, endIso, dateLabel } = getTodayRange();
+    const { dateLabel } = getTodayRange();
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const lookbackIso = new Date(startOfToday.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
 
     // 1. Название магазина
     let resolvedShopName = '';
@@ -63,16 +67,14 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         'id, total_amount, status, order_status, created_at, completed_at, commission_invoice_id, commission_amount, platform_fee_amount, fee_recorded'
       )
       .eq('shop_id', shopId)
-      .or(
-        `and(completed_at.gte.${startIso},completed_at.lte.${endIso}),and(completed_at.is.null,created_at.gte.${startIso},created_at.lte.${endIso})`
-      );
+      .gte('created_at', lookbackIso);
 
     if (ordersError) {
       throw ordersError;
     }
 
-    const startMs = new Date(startIso).getTime();
-    const endMs = new Date(endIso).getTime();
+    const startMs = startOfToday.getTime();
+    const endMs = endOfToday.getTime();
 
     const todayOrders = (Array.isArray(ordersData) ? ordersData : []).filter((o) => {
       const isCompleted = o.status === 'completed' || o.order_status === 'completed';
