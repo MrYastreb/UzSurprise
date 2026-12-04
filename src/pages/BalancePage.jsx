@@ -7,9 +7,26 @@ import {
   subscribeToShopBalance
 } from '../utils/balance';
 
+function getTodayRange() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  return {
+    startIso: start.toISOString(),
+    endIso: end.toISOString(),
+    dateLabel: now.toLocaleDateString('ru-RU')
+  };
+}
+
 export default function BalancePage({ user, currentRole, currentShopId }) {
   const { t } = useTranslation();
   const [balance, setBalance] = useState(0);
+  const [shopName, setShopName] = useState('');
+  const [todayStats, setTodayStats] = useState({
+    sales: 0,
+    debt: 0,
+    dateLabel: getTodayRange().dateLabel
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [errorType, setErrorType] = useState(null); // 'no_shop' | 'fetch'
@@ -23,11 +40,98 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const currentUserId = user?.id || null;
   const hasLoadedOnceRef = useRef(false);
 
+  const fetchTodaySellerStats = useCallback(async (shopId) => {
+    const { startIso, endIso, dateLabel } = getTodayRange();
+
+    // 1. Название магазина
+    let resolvedShopName = '';
+    try {
+      const shopRows = await supabaseRestGet(
+        `/shops?select=id,name,commission_debt&id=eq.${encodeURIComponent(shopId)}&limit=1`
+      );
+      if (Array.isArray(shopRows) && shopRows[0]) {
+        resolvedShopName = shopRows[0].name || '';
+      }
+    } catch (e) {
+      console.warn('Не удалось загрузить название магазина:', e);
+    }
+
+    // 2. Завершённые заказы магазина за сегодня (00:00 - 24:00) по completed_at (с fallback на created_at)
+    const { data: ordersData, error: ordersError } = await supabase
+      .from('orders')
+      .select(
+        'id, total_amount, status, order_status, created_at, completed_at, commission_invoice_id, commission_amount, platform_fee_amount, fee_recorded'
+      )
+      .eq('shop_id', shopId)
+      .or(
+        `and(completed_at.gte.${startIso},completed_at.lte.${endIso}),and(completed_at.is.null,created_at.gte.${startIso},created_at.lte.${endIso})`
+      );
+
+    if (ordersError) {
+      throw ordersError;
+    }
+
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+
+    const todayOrders = (Array.isArray(ordersData) ? ordersData : []).filter((o) => {
+      const isCompleted = o.status === 'completed' || o.order_status === 'completed';
+      if (!isCompleted) return false;
+
+      const effectiveDate = o.completed_at || o.created_at;
+      const effectiveMs = effectiveDate ? new Date(effectiveDate).getTime() : NaN;
+      return !Number.isNaN(effectiveMs) && effectiveMs >= startMs && effectiveMs <= endMs;
+    });
+
+    // Полная сумма (100%) проданных товаров за сегодня поступает в магазин
+    const todaySales = todayOrders.reduce(
+      (sum, o) => sum + (parseFloat(o.total_amount) || 0),
+      0
+    );
+
+    // 3. Проверяем статусы счетов в shop_commission_invoices: если 5% уже отчислены (invoice.status === 'paid'), долг = 0
+    const invoiceIds = [
+      ...new Set(todayOrders.map((o) => o.commission_invoice_id).filter(Boolean))
+    ];
+
+    let paidInvoiceIds = new Set();
+    if (invoiceIds.length > 0) {
+      const { data: invoicesData, error: invError } = await supabase
+        .from('shop_commission_invoices')
+        .select('id, status')
+        .in('id', invoiceIds);
+
+      if (!invError && Array.isArray(invoicesData)) {
+        paidInvoiceIds = new Set(
+          invoicesData
+            .filter((inv) => inv.status === 'paid')
+            .map((inv) => inv.id)
+        );
+      }
+    }
+
+    const unpaidOrdersSales = todayOrders
+      .filter((o) => !(o.commission_invoice_id && paidInvoiceIds.has(o.commission_invoice_id)))
+      .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0);
+
+    const todayDebt =
+      unpaidOrdersSales > 0 ? Math.round(unpaidOrdersSales * 0.05 * 100) / 100 : 0;
+
+    return {
+      shopName: resolvedShopName,
+      sales: todaySales,
+      debt: todayDebt,
+      dateLabel
+    };
+  }, []);
+
   const fetchBalance = useCallback(
     async ({ showSpinner = true, isCancelled = () => false } = {}) => {
       if (!currentUserId) {
         if (!isCancelled()) {
           setBalance(0);
+          setShopName('');
+          setTodayStats({ sales: 0, debt: 0, dateLabel: getTodayRange().dateLabel });
           setError(null);
           setErrorType(null);
           setLoading(false);
@@ -79,6 +183,15 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           } else {
             balanceValue = existing?.balance ?? 0;
           }
+
+          const stats = await fetchTodaySellerStats(currentShopId);
+          if (isCancelled()) return;
+          setShopName(stats.shopName);
+          setTodayStats({
+            sales: stats.sales,
+            debt: stats.debt,
+            dateLabel: stats.dateLabel
+          });
         } else {
           const rows = await supabaseRestGet(
             `/user_wallets?select=balance&user_id=eq.${encodeURIComponent(currentUserId)}&limit=1`
@@ -115,7 +228,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         }
       }
     },
-    [currentUserId, currentRole, currentShopId, t]
+    [currentUserId, currentRole, currentShopId, fetchTodaySellerStats, t]
   );
 
   useEffect(() => {
@@ -131,6 +244,18 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       subscription = subscribeToShopBalance(currentShopId, (newBalance) => {
         if (!cancelled) {
           setBalance(newBalance);
+          fetchTodaySellerStats(currentShopId)
+            .then((stats) => {
+              if (!cancelled) {
+                setShopName(stats.shopName);
+                setTodayStats({
+                  sales: stats.sales,
+                  debt: stats.debt,
+                  dateLabel: stats.dateLabel
+                });
+              }
+            })
+            .catch(() => {});
         }
       });
     } else if (currentUserId) {
@@ -147,7 +272,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         subscription.unsubscribe();
       }
     };
-  }, [currentUserId, currentRole, currentShopId, fetchBalance]);
+  }, [currentUserId, currentRole, currentShopId, fetchBalance, fetchTodaySellerStats]);
 
   // Обработчик пополнения баланса
   const handleTopUpSubmit = async (e) => {
@@ -287,7 +412,20 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         border: '1px solid #e9ecef',
         marginBottom: '20px'
       }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+        {isSeller && shopName && (
+          <div style={{
+            fontSize: '1.05rem',
+            fontWeight: '600',
+            color: '#212529',
+            marginBottom: '12px',
+            paddingBottom: '10px',
+            borderBottom: '1px solid #f1f3f5'
+          }}>
+            🏪 {shopName}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isSeller ? '18px' : '15px' }}>
           <span style={{ fontSize: '1.1rem', color: '#495057', fontWeight: '500' }}>
             {isSeller ? t('balancePage.shopBalance') : t('balancePage.userBalance')}
           </span>
@@ -295,6 +433,38 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             {balance.toLocaleString('ru-RU')} UZS
           </strong>
         </div>
+
+        {/* Блок статистики за сегодня (00:00 - 24:00) для продавца */}
+        {isSeller && (
+          <div style={{
+            padding: '14px 16px',
+            backgroundColor: '#f8f9fa',
+            borderRadius: '12px',
+            border: '1px solid #e9ecef'
+          }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: '600', color: '#495057', marginBottom: '10px' }}>
+              За сегодня ({todayStats.dateLabel}, 00:00 – 24:00)
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <span style={{ fontSize: '0.95rem', color: '#333' }}>
+                Поступило за сегодня (проданные товары):
+              </span>
+              <strong style={{ fontSize: '1.05rem', color: '#198754' }}>
+                {todayStats.sales.toLocaleString('ru-RU')} UZS
+              </strong>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.95rem', color: '#333' }}>
+                Долг платформе (5%):
+              </span>
+              <strong style={{ fontSize: '1.05rem', color: todayStats.debt > 0 ? '#d63384' : '#495057' }}>
+                {todayStats.debt.toLocaleString('ru-RU')} UZS
+              </strong>
+            </div>
+          </div>
+        )}
 
         {/* Кнопка пополнения для покупателя */}
         {!isSeller && (
