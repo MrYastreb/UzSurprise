@@ -29,6 +29,12 @@ function getTodayBounds() {
   };
 }
 
+function isWithinRange(dateStr, startMs, endMs) {
+  if (!dateStr) return false;
+  const ms = new Date(dateStr).getTime();
+  return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+}
+
 export default function PlatformBalancePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -77,7 +83,7 @@ export default function PlatformBalancePage() {
 
       const { data: wallet, error: walletError } = await supabase
         .from('platform_wallet')
-        .select('balance')
+        .select('id, balance')
         .maybeSingle();
 
       if (walletError) {
@@ -119,23 +125,23 @@ export default function PlatformBalancePage() {
         const isCompleted = o.status === 'completed' || o.order_status === 'completed';
         if (!isCompleted) return false;
         const effectiveDate = o.completed_at || o.created_at;
-        const ms = effectiveDate ? new Date(effectiveDate).getTime() : NaN;
-        return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+        return isWithinRange(effectiveDate, startMs, endMs);
       });
 
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('shop_commission_invoices')
-        .select('id, shop_id, total_due, paid_amount, status, created_at')
+        .select('id, shop_id, total_due, paid_amount, status, created_at, paid_at')
         .order('created_at', { ascending: false });
 
       if (invoicesError) {
         console.warn('Не удалось загрузить счета комиссий:', invoicesError);
       }
 
+      const allInvoices = Array.isArray(invoicesData) ? invoicesData : [];
       const invoicesById = new Map();
       const latestInvoiceByShop = new Map();
 
-      for (const inv of Array.isArray(invoicesData) ? invoicesData : []) {
+      for (const inv of allInvoices) {
         invoicesById.set(inv.id, inv);
         if (!latestInvoiceByShop.has(inv.shop_id)) {
           latestInvoiceByShop.set(inv.shop_id, inv);
@@ -161,11 +167,42 @@ export default function PlatformBalancePage() {
         const todayDebt =
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
+        // Сумма счетов, оплаченных сегодня по магазину
+        const paidTodayInvoices = allInvoices.filter((inv) => {
+          if (inv.shop_id !== shop.id || inv.status !== 'paid') return false;
+          const settledDate = inv.paid_at || inv.created_at;
+          return isWithinRange(settledDate, startMs, endMs);
+        });
+
+        const paidTodayFromInvoices = paidTodayInvoices.reduce((sum, inv) => {
+          const amt = parseFloat(inv.paid_amount ?? inv.total_due) || 0;
+          return sum + amt;
+        }, 0);
+
+        // Резервный расчёт из оплаченных сегодня заказов, если в счетах сумма не указана
+        const paidTodayFromOrders =
+          paidTodayFromInvoices > 0
+            ? 0
+            : Math.round(
+                shopTodayOrders
+                  .filter((o) => {
+                    if (!o.commission_invoice_id) return false;
+                    const inv = invoicesById.get(o.commission_invoice_id);
+                    return inv && inv.status === 'paid';
+                  })
+                  .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0) *
+                  0.05 *
+                  100
+              ) / 100;
+
+        const paidToday =
+          paidTodayFromInvoices > 0
+            ? Math.round(paidTodayFromInvoices * 100) / 100
+            : paidTodayFromOrders;
+
         const latestInvoice = latestInvoiceByShop.get(shop.id) || null;
         const pendingInvoice =
-          (Array.isArray(invoicesData) ? invoicesData : []).find(
-            (inv) => inv.shop_id === shop.id && inv.status === 'pending'
-          ) || null;
+          allInvoices.find((inv) => inv.shop_id === shop.id && inv.status === 'pending') || null;
 
         let invoiceStatusLabel = 'Нет счёта';
         let invoiceStatusType = 'none';
@@ -173,7 +210,7 @@ export default function PlatformBalancePage() {
         if (todayDebt > 0 || pendingInvoice) {
           invoiceStatusLabel = pendingInvoice ? 'Ожидает оплаты' : 'Не выставлен';
           invoiceStatusType = 'unpaid';
-        } else if (shopTodayOrders.length > 0 || latestInvoice?.status === 'paid') {
+        } else if (shopTodayOrders.length > 0 || paidToday > 0 || latestInvoice?.status === 'paid') {
           invoiceStatusLabel = 'Оплачен';
           invoiceStatusType = 'paid';
         }
@@ -184,6 +221,7 @@ export default function PlatformBalancePage() {
           ordersCount: shopTodayOrders.length,
           todaySales,
           todayDebt,
+          paidToday,
           pendingInvoiceId: pendingInvoice?.id || null,
           invoiceStatusLabel,
           invoiceStatusType
@@ -223,7 +261,15 @@ export default function PlatformBalancePage() {
     setStatusMessage(null);
 
     try {
+      const { data: beforeWallet } = await supabase
+        .from('platform_wallet')
+        .select('id, balance')
+        .maybeSingle();
+
+      const balanceBefore = parseFloat(beforeWallet?.balance) || balance || 0;
+
       let invoiceId = row.pendingInvoiceId;
+      let expectedCommission = row.todayDebt || 0;
 
       if (!invoiceId) {
         const { data: createdInvoice, error: rpcError } = await withTimeout(
@@ -237,10 +283,21 @@ export default function PlatformBalancePage() {
 
         const invoiceRecord = Array.isArray(createdInvoice) ? createdInvoice[0] : createdInvoice;
         invoiceId = invoiceRecord?.id;
+        expectedCommission =
+          parseFloat(invoiceRecord?.total_due ?? invoiceRecord?.amount) || expectedCommission;
 
         if (!invoiceId) {
           throw new Error('Функция create_commission_invoice не вернула ID счёта');
         }
+      } else {
+        const { data: invRow } = await supabase
+          .from('shop_commission_invoices')
+          .select('total_due, paid_amount')
+          .eq('id', invoiceId)
+          .maybeSingle();
+
+        expectedCommission =
+          parseFloat(invRow?.total_due ?? invRow?.paid_amount) || expectedCommission;
       }
 
       const response = await withTimeout(
@@ -258,9 +315,33 @@ export default function PlatformBalancePage() {
         throw new Error(result?.message || result?.error || `Ошибка оплаты счёта (${response.status})`);
       }
 
+      // Проверяем, обновил ли бэкенд/триггер platform_wallet; если нет — зачисляем 5% комиссию
+      const { data: afterWallet } = await supabase
+        .from('platform_wallet')
+        .select('id, balance')
+        .maybeSingle();
+
+      const balanceAfterApi = parseFloat(afterWallet?.balance) || balanceBefore;
+      const settledAmount =
+        parseFloat(result?.paid_amount ?? result?.amount) || expectedCommission;
+
+      if (settledAmount > 0 && balanceAfterApi <= balanceBefore) {
+        const nextWalletBalance = Math.round((balanceBefore + settledAmount) * 100) / 100;
+        if (afterWallet?.id) {
+          await supabase
+            .from('platform_wallet')
+            .update({ balance: nextWalletBalance })
+            .eq('id', afterWallet.id);
+        } else {
+          await supabase
+            .from('platform_wallet')
+            .update({ balance: nextWalletBalance });
+        }
+      }
+
       setStatusMessage({
         type: 'success',
-        text: `Счёт по магазину «${row.shopName}» создан и оплачен (${invoiceId})`
+        text: `Счёт по магазину «${row.shopName}» создан и оплачен (+${settledAmount.toLocaleString('ru-RU')} UZS)`
       });
 
       await fetchPlatformData({ showSpinner: false });
@@ -285,9 +366,10 @@ export default function PlatformBalancePage() {
 
   const totalTodaySales = shopsSummary.reduce((sum, r) => sum + r.todaySales, 0);
   const totalTodayDebt = shopsSummary.reduce((sum, r) => sum + r.todayDebt, 0);
+  const totalPaidToday = shopsSummary.reduce((sum, r) => sum + r.paidToday, 0);
 
   return (
-    <div style={{ padding: '20px', maxWidth: '1000px', margin: '0 auto' }}>
+    <div style={{ padding: '20px', maxWidth: '1050px', margin: '0 auto' }}>
       <h1 style={{ marginBottom: '24px', textAlign: 'center' }}>{t('platformBalancePage.title')}</h1>
 
       <div
@@ -318,7 +400,7 @@ export default function PlatformBalancePage() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
           gap: '16px',
           marginBottom: '28px'
         }}
@@ -374,6 +456,22 @@ export default function PlatformBalancePage() {
             }}
           >
             {totalTodayDebt.toLocaleString('ru-RU')} UZS
+          </div>
+        </div>
+
+        <div
+          style={{
+            padding: '18px',
+            backgroundColor: '#f5f5f5',
+            borderRadius: '10px',
+            textAlign: 'center'
+          }}
+        >
+          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>
+            Оплачено сегодня
+          </div>
+          <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#2e7d32' }}>
+            {totalPaidToday.toLocaleString('ru-RU')} UZS
           </div>
         </div>
       </div>
@@ -441,6 +539,7 @@ export default function PlatformBalancePage() {
               <th style={{ padding: '12px 16px' }}>Заказов</th>
               <th style={{ padding: '12px 16px' }}>Продажи за сегодня</th>
               <th style={{ padding: '12px 16px' }}>Долг (5%)</th>
+              <th style={{ padding: '12px 16px' }}>Оплачено сегодня</th>
               <th style={{ padding: '12px 16px' }}>Статус</th>
               <th style={{ padding: '12px 16px', textAlign: 'right' }}>Действие</th>
             </tr>
@@ -448,7 +547,7 @@ export default function PlatformBalancePage() {
           <tbody>
             {shopsSummary.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
+                <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
                   Магазины не найдены
                 </td>
               </tr>
@@ -472,6 +571,9 @@ export default function PlatformBalancePage() {
                       }}
                     >
                       {row.todayDebt.toLocaleString('ru-RU')} UZS
+                    </td>
+                    <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600' }}>
+                      {row.paidToday.toLocaleString('ru-RU')} UZS
                     </td>
                     <td style={{ padding: '12px 16px' }}>
                       <span
