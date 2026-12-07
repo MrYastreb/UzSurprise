@@ -6,6 +6,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../utils/supabaseClient';
 
 const SETTLEMENT_TIMEOUT_MS = 15000;
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
@@ -33,6 +35,85 @@ function isWithinRange(dateStr, startMs, endMs) {
   if (!dateStr) return false;
   const ms = new Date(dateStr).getTime();
   return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+}
+
+function readStoredAccessToken() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return null;
+    }
+    const storageKey = Object.keys(window.localStorage).find(
+      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
+    );
+    if (!storageKey) return null;
+
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.access_token === 'string' && parsed.access_token) {
+      return parsed.access_token;
+    }
+    if (Array.isArray(parsed) && typeof parsed[0]?.access_token === 'string') {
+      return parsed[0].access_token;
+    }
+  } catch {
+    // Используем anon key при недоступности localStorage
+  }
+  return null;
+}
+
+async function callRpcDirect(fnName, payload) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error('Не заданы VITE_SUPABASE_URL или VITE_SUPABASE_ANON_KEY');
+  }
+
+  const accessToken = readStoredAccessToken() || SUPABASE_ANON_KEY;
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const text = await response.text().catch(() => '');
+  let parsed = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!response.ok) {
+    const errMsg =
+      typeof parsed === 'object' && parsed !== null
+        ? parsed.message || parsed.error || JSON.stringify(parsed)
+        : text || response.statusText;
+    throw new Error(`HTTP ${response.status}: ${errMsg}`);
+  }
+
+  return parsed;
+}
+
+async function fetchPlatformWalletBalance() {
+  const { data, error } = await supabase
+    .from('platform_wallet')
+    .select('id, balance')
+    .order('id', { ascending: true })
+    .limit(1);
+
+  if (error) {
+    throw error;
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  return parseFloat(row?.balance) || 0;
 }
 
 export default function PlatformBalancePage() {
@@ -81,16 +162,12 @@ export default function PlatformBalancePage() {
       const { startMs, endMs, lookbackIso, dateLabel: todayLabel } = getTodayBounds();
       setDateLabel(todayLabel);
 
-      const { data: wallet, error: walletError } = await supabase
-        .from('platform_wallet')
-        .select('id, balance')
-        .maybeSingle();
-
-      if (walletError) {
+      let currentBalance = 0;
+      try {
+        currentBalance = await fetchPlatformWalletBalance();
+      } catch (walletError) {
         console.error('Ошибка получения баланса:', walletError);
       }
-
-      const currentBalance = parseFloat(wallet?.balance) || 0;
 
       const { count: txCount, error: countError } = await supabase
         .from('orders')
@@ -130,7 +207,7 @@ export default function PlatformBalancePage() {
 
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('shop_commission_invoices')
-        .select('id, shop_id, total_due, paid_amount, status, created_at')
+        .select('id, shop_id, total_due, paid_amount, status, created_at, updated_at')
         .order('created_at', { ascending: false });
 
       if (invoicesError) {
@@ -172,11 +249,22 @@ export default function PlatformBalancePage() {
           })
           .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0);
 
+        const todayPaidInvoicesSum = allInvoices
+          .filter(
+            (inv) =>
+              inv.shop_id === shop.id &&
+              inv.status === 'paid' &&
+              isWithinRange(inv.updated_at || inv.created_at, startMs, endMs)
+          )
+          .reduce((sum, inv) => sum + (parseFloat(inv.paid_amount ?? inv.total_due) || 0), 0);
+
         const todayDebt =
           unpaidSales > 0 ? Math.round(unpaidSales * 0.05 * 100) / 100 : 0;
 
-        const paidToday =
+        const paidFromOrders =
           paidSales > 0 ? Math.round(paidSales * 0.05 * 100) / 100 : 0;
+
+        const paidToday = Math.max(paidFromOrders, Math.round(todayPaidInvoicesSum * 100) / 100);
 
         const latestInvoice = latestInvoiceByShop.get(shop.id) || null;
         const pendingInvoice =
@@ -239,25 +327,16 @@ export default function PlatformBalancePage() {
     setStatusMessage(null);
 
     try {
-      const { data: beforeWallet } = await supabase
-        .from('platform_wallet')
-        .select('id, balance')
-        .maybeSingle();
-
-      const balanceBefore = parseFloat(beforeWallet?.balance) || balance || 0;
+      const balanceBefore = await fetchPlatformWalletBalance().catch(() => balance || 0);
 
       let invoiceId = row.pendingInvoiceId;
       let expectedCommission = row.todayDebt || 0;
 
       if (!invoiceId) {
-        const { data: createdInvoice, error: rpcError } = await withTimeout(
-          supabase.rpc('create_commission_invoice', { p_shop_id: row.shopId }),
+        const createdInvoice = await withTimeout(
+          callRpcDirect('create_commission_invoice', { p_shop_id: row.shopId }),
           SETTLEMENT_TIMEOUT_MS
         );
-
-        if (rpcError) {
-          throw new Error(rpcError.message || 'Не удалось создать счёт комиссии');
-        }
 
         const invoiceRecord = Array.isArray(createdInvoice) ? createdInvoice[0] : createdInvoice;
         invoiceId = invoiceRecord?.id;
@@ -268,12 +347,13 @@ export default function PlatformBalancePage() {
           throw new Error('Функция create_commission_invoice не вернула ID счёта');
         }
       } else {
-        const { data: invRow } = await supabase
+        const { data: invRows } = await supabase
           .from('shop_commission_invoices')
           .select('total_due, paid_amount')
           .eq('id', invoiceId)
-          .maybeSingle();
+          .limit(1);
 
+        const invRow = Array.isArray(invRows) ? invRows[0] : invRows;
         expectedCommission =
           parseFloat(invRow?.total_due ?? invRow?.paid_amount) || expectedCommission;
       }
@@ -293,24 +373,15 @@ export default function PlatformBalancePage() {
         throw new Error(result?.message || result?.error || `Ошибка оплаты счёта (${response.status})`);
       }
 
-      const { data: afterWallet } = await supabase
-        .from('platform_wallet')
-        .select('id, balance')
-        .maybeSingle();
-
-      const balanceAfterApi = parseFloat(afterWallet?.balance) || balanceBefore;
+      const balanceAfterApi = await fetchPlatformWalletBalance().catch(() => balanceBefore);
       const settledAmount =
         parseFloat(result?.paid_amount ?? result?.amount) || expectedCommission;
 
       if (settledAmount > 0 && balanceAfterApi <= balanceBefore) {
-        const { error: creditRpcError } = await withTimeout(
-          supabase.rpc('add_platform_commission', { p_amount: settledAmount }),
+        await withTimeout(
+          callRpcDirect('add_platform_commission', { p_amount: settledAmount }),
           SETTLEMENT_TIMEOUT_MS
         );
-
-        if (creditRpcError) {
-          throw new Error(creditRpcError.message || 'Не удалось зачислить комиссию на баланс платформы');
-        }
       }
 
       setStatusMessage({
