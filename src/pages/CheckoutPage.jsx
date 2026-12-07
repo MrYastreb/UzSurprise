@@ -69,20 +69,23 @@ function readStoredAccessToken() {
   return null;
 }
 
-async function callRpcDirect(fnName, payload) {
+function getAuthHeaders() {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     throw new Error('Не заданы VITE_SUPABASE_URL или VITE_SUPABASE_ANON_KEY');
   }
-
   const accessToken = readStoredAccessToken() || SUPABASE_ANON_KEY;
+  return {
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  };
+}
+
+async function callRpcDirect(fnName, payload) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
     method: 'POST',
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json'
-    },
+    headers: getAuthHeaders(),
     body: JSON.stringify(payload)
   });
 
@@ -105,6 +108,34 @@ async function callRpcDirect(fnName, payload) {
   }
 
   return parsed;
+}
+
+async function insertOrderItemDirect(rowPayload) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/order_items`, {
+    method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+      Prefer: 'return=minimal'
+    },
+    body: JSON.stringify(rowPayload)
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    let parsed = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+    const errMsg =
+      typeof parsed === 'object' && parsed !== null
+        ? parsed.message || parsed.error || JSON.stringify(parsed)
+        : text || response.statusText;
+    throw new Error(`HTTP ${response.status}: ${errMsg}`);
+  }
 }
 
 export default function CheckoutPage({ user }) {
@@ -324,30 +355,28 @@ export default function CheckoutPage({ user }) {
 
       const orderId = orderResult.order_id;
 
-      console.log('➡️ Вставка в order_items для заказа:', orderId);
+      console.log('➡️ Прямая вставка в order_items для заказа:', orderId);
 
-      const { error: itemsError } = await withRetry(() =>
-        withTimeout(
-          supabase
-            .from('order_items')
-            .insert({
+      try {
+        await withRetry(() =>
+          withTimeout(
+            insertOrderItemDirect({
               order_id: orderId,
               product_id: item.id,
               quantity: item.quantity,
               price: item.price
             }),
-          CHECKOUT_TIMEOUT_MS
-        )
-      );
-
-      console.log('⬅️ Результат вставки в order_items:', { itemsError });
-
-      if (itemsError) {
+            CHECKOUT_TIMEOUT_MS
+          )
+        );
+        console.log('⬅️ Вставка в order_items успешна');
+      } catch (itemsErr) {
+        console.error('❌ Ошибка вставки в order_items:', itemsErr);
         await withTimeout(
           callRpcDirect('refund_order_payment', { p_order_id: orderId }),
           CHECKOUT_TIMEOUT_MS
         );
-        throw itemsError;
+        throw itemsErr;
       }
 
       try {
