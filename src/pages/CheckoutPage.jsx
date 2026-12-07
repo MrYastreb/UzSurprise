@@ -226,24 +226,32 @@ export default function CheckoutPage({ user }) {
       setLoading(true);
       setError(null);
 
-      const { data: orderResult, error: orderError } = await withRetry(() =>
-        withTimeout(
-          supabase.rpc('create_order', {
-            p_buyer_id: user.id,
-            p_shop_id: item.shop_id,
-            p_amount: total,
-            p_receiver_name: finalName,
-            p_receiver_phone: finalPhone,
-            p_delivery_city: recipientCity,
-            p_delivery_address: recipientAddress.trim(),
-            p_delivery_longitude: deliveryCoordinates?.lon ?? null,
-            p_delivery_latitude: deliveryCoordinates?.lat ?? null,
-            p_delivery_date: deliveryDate || null,
-            p_gift_message: giftMessage.trim() || null
-          }),
-          CHECKOUT_TIMEOUT_MS
-        )
+      const rpcPayload = {
+        p_buyer_id: user.id,
+        p_shop_id: item.shop_id,
+        p_amount: total,
+        p_receiver_name: finalName,
+        p_receiver_phone: finalPhone,
+        p_delivery_city: recipientCity,
+        p_delivery_address: recipientAddress.trim(),
+        p_delivery_longitude: deliveryCoordinates?.lon ?? null,
+        p_delivery_latitude: deliveryCoordinates?.lat ?? null,
+        p_delivery_date: deliveryDate || null,
+        p_gift_message: giftMessage.trim() || null
+      };
+
+      console.log('➡️ Вызов RPC create_order:', rpcPayload);
+
+      const { data: orderResult, error: orderError } = await withRetry(
+        () =>
+          withTimeout(
+            supabase.rpc('create_order', rpcPayload),
+            CHECKOUT_TIMEOUT_MS
+          ),
+        0
       );
+
+      console.log('⬅️ Ответ RPC create_order:', { orderResult, orderError });
 
       if (orderError) throw orderError;
       if (!orderResult?.success) {
@@ -254,6 +262,8 @@ export default function CheckoutPage({ user }) {
       }
 
       const orderId = orderResult.order_id;
+
+      console.log('➡️ Вставка в order_items для заказа:', orderId);
 
       const { error: itemsError } = await withRetry(() =>
         withTimeout(
@@ -268,6 +278,8 @@ export default function CheckoutPage({ user }) {
           CHECKOUT_TIMEOUT_MS
         )
       );
+
+      console.log('⬅️ Результат вставки в order_items:', { itemsError });
 
       if (itemsError) {
         await withTimeout(
