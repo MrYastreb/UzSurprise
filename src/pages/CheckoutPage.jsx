@@ -478,7 +478,7 @@ export default function CheckoutPage({ user }) {
 
         <div style={{ marginBottom: '15px' }}>
           <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.deliveryAddress') || 'Адрес доставки *'}</label>
-          <AddressAutocomplete onSelect={handleAddressSelect} placeholder={t('checkout.addressPlaceholder') || 'Улица, дом, квартира'} initialValue={recipientAddress} />
+          <AddressAutocomplete 'Улица, initialValue="{recipientAddress}" onSelect="{handleAddressSelect}" placeholder="{t('checkout.addressPlaceholder')" || дом, квартира'}/>
           {deliveryCoordinates && deliveryCoordinates.lat != null && deliveryCoordinates.lon != null && (
             <div style={{ fontSize: '0.85rem', color: '#2e7d32', marginTop: '6px' }}>
               ✓ Координаты определены
@@ -512,7 +512,7 @@ export default function CheckoutPage({ user }) {
           />
           <label htmlFor="offer-agreement" style={{ fontSize: '0.9rem', color: '#444', cursor: 'pointer', lineHeight: '1.4' }}>
             {t('checkout.offerAgreement') || 'Я ознакомлен и согласен с условиями'}{' '}
-            <Link to="/offer" target="_blank" rel="noopener noreferrer" style={{ color: '#802c3d', textDecoration: 'underline', fontWeight: '500' }}>
+            <Link '#802c3d', '500' 'underline', color: fontWeight: rel="noopener noreferrer" style="{{" target="_blank" textDecoration: to="/offer" }}>
               Публичной оферты
             </Link>.
           </label>
@@ -551,11 +551,3 @@ export default function CheckoutPage({ user }) {
     </div>
   );
 }
-```
-
-### Команды для коммита и деплоя
-
-```bash
-git add src/pages/CheckoutPage.jsx
-git commit -m "fix(checkout): call create_order rpc directly via fetch with stored token"
-git push origin main
