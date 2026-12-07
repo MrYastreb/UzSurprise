@@ -6,6 +6,8 @@ import { supabase } from '../utils/supabaseClient';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 
 const CHECKOUT_TIMEOUT_MS = 20000;
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
@@ -39,6 +41,70 @@ function readLocalCart() {
   } catch {
     return [];
   }
+}
+
+function readStoredAccessToken() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return null;
+    }
+    const storageKey = Object.keys(window.localStorage).find(
+      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
+    );
+    if (!storageKey) return null;
+
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.access_token === 'string' && parsed.access_token) {
+      return parsed.access_token;
+    }
+    if (Array.isArray(parsed) && typeof parsed[0]?.access_token === 'string') {
+      return parsed[0].access_token;
+    }
+  } catch {
+    // Используем anon key при недоступности localStorage или ошибке парсинга
+  }
+  return null;
+}
+
+async function callRpcDirect(fnName, payload) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error('Не заданы VITE_SUPABASE_URL или VITE_SUPABASE_ANON_KEY');
+  }
+
+  const accessToken = readStoredAccessToken() || SUPABASE_ANON_KEY;
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const text = await response.text().catch(() => '');
+  let parsed = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+
+  if (!response.ok) {
+    const errMsg =
+      typeof parsed === 'object' && parsed !== null
+        ? parsed.message || parsed.error || JSON.stringify(parsed)
+        : text || response.statusText;
+    throw new Error(`HTTP ${response.status}: ${errMsg}`);
+  }
+
+  return parsed;
 }
 
 export default function CheckoutPage({ user }) {
@@ -240,20 +306,15 @@ export default function CheckoutPage({ user }) {
         p_gift_message: giftMessage.trim() || null
       };
 
-      console.log('➡️ Вызов RPC create_order:', rpcPayload);
+      console.log('➡️ Прямой вызов RPC create_order:', rpcPayload);
 
-      const { data: orderResult, error: orderError } = await withRetry(
-        () =>
-          withTimeout(
-            supabase.rpc('create_order', rpcPayload),
-            CHECKOUT_TIMEOUT_MS
-          ),
-        0
+      const orderResult = await withTimeout(
+        callRpcDirect('create_order', rpcPayload),
+        CHECKOUT_TIMEOUT_MS
       );
 
-      console.log('⬅️ Ответ RPC create_order:', { orderResult, orderError });
+      console.log('⬅️ Ответ RPC create_order:', orderResult);
 
-      if (orderError) throw orderError;
       if (!orderResult?.success) {
         const msg = orderResult?.error || 'Не удалось создать заказ';
         alert((t('productCard.orderError') || 'Ошибка заказа: ') + msg);
@@ -283,7 +344,7 @@ export default function CheckoutPage({ user }) {
 
       if (itemsError) {
         await withTimeout(
-          supabase.rpc('refund_order_payment', { p_order_id: orderId }),
+          callRpcDirect('refund_order_payment', { p_order_id: orderId }),
           CHECKOUT_TIMEOUT_MS
         );
         throw itemsError;
@@ -490,3 +551,11 @@ export default function CheckoutPage({ user }) {
     </div>
   );
 }
+```
+
+### Команды для коммита и деплоя
+
+```bash
+git add src/pages/CheckoutPage.jsx
+git commit -m "fix(checkout): call create_order rpc directly via fetch with stored token"
+git push origin main
