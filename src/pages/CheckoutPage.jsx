@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { supabase } from '../utils/supabaseClient';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 
-const CHECKOUT_TIMEOUT_MS = 10000;
+const CHECKOUT_TIMEOUT_MS = 20000;
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
@@ -16,9 +16,34 @@ function withTimeout(promise, ms, timeoutMessage = 'Превышено врем�
   ]);
 }
 
+async function withRetry(fn, retries = 1, delayMs = 600) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
+function readLocalCart() {
+  try {
+    const savedCart = localStorage.getItem('cart');
+    const parsed = savedCart ? JSON.parse(savedCart) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function CheckoutPage({ user }) {
   const { t } = useTranslation();
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => readLocalCart());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const navigate = useNavigate();
@@ -36,46 +61,51 @@ export default function CheckoutPage({ user }) {
     'Namangan', 'Andijon', 'Farg\'ona', 'Nukus', 'Qarşi', 'Termiz'
   ];
 
-  // Загрузка корзины из базы данных Supabase (с fallback на localStorage для гостей)
   useEffect(() => {
     let cancelled = false;
 
-    const loadLocalCart = () => {
-      try {
-        const savedCart = localStorage.getItem('cart');
-        return savedCart ? JSON.parse(savedCart) : [];
-      } catch {
-        return [];
-      }
-    };
-
     const fetchCart = async () => {
+      const localItems = readLocalCart();
+      if (!cancelled && localItems.length > 0) {
+        setCart(localItems);
+      }
+
       if (user?.id) {
         try {
-          const { data, error: cartError } = await withTimeout(
-            supabase
-              .from('cart')
-              .select(`
-                quantity,
-                products (
-                  id, name_ru, name_uz, price, image_url, shop_id, description
-                )
-              `)
-              .eq('user_id', user.id),
-            CHECKOUT_TIMEOUT_MS
+          const { data, error: cartError } = await withRetry(() =>
+            withTimeout(
+              supabase
+                .from('cart')
+                .select(`
+                  quantity,
+                  products (
+                    id, name_ru, name_uz, price, image_url, shop_id, description
+                  )
+                `)
+                .eq('user_id', user.id),
+              CHECKOUT_TIMEOUT_MS
+            )
           );
 
           if (cancelled) return;
 
           if (!cartError && Array.isArray(data)) {
-            const formattedCart = data
-              .filter(item => item.products != null)
-              .map(item => ({
+            const dbCart = data
+              .filter((item) => item.products != null)
+              .map((item) => ({
                 ...item.products,
                 quantity: item.quantity
               }));
-            setCart(formattedCart);
-            return;
+
+            if (dbCart.length > 0) {
+              setCart(dbCart);
+              try {
+                localStorage.setItem('cart', JSON.stringify(dbCart));
+              } catch {
+                // Игнорируем ошибку локального хранилища
+              }
+              return;
+            }
           }
         } catch (err) {
           console.warn('Ошибка загрузки корзины из БД, используем локальную:', err);
@@ -83,7 +113,7 @@ export default function CheckoutPage({ user }) {
       }
 
       if (!cancelled) {
-        setCart(loadLocalCart());
+        setCart(readLocalCart());
       }
     };
 
@@ -94,14 +124,13 @@ export default function CheckoutPage({ user }) {
     };
   }, [user?.id]);
 
-  // Универсальное обновление количества и сохранение в БД / localStorage
   const updateCartItem = async (productId, newQuantity) => {
     if (newQuantity <= 0) {
       handleRemove(productId);
       return;
     }
 
-    const updatedCart = cart.map(item => {
+    const updatedCart = cart.map((item) => {
       if (item.id === productId) {
         return { ...item, quantity: newQuantity };
       }
@@ -132,7 +161,7 @@ export default function CheckoutPage({ user }) {
   };
 
   const handleRemove = async (productId) => {
-    const updatedCart = cart.filter(item => item.id !== productId);
+    const updatedCart = cart.filter((item) => item.id !== productId);
     setCart(updatedCart);
 
     try {
@@ -158,7 +187,7 @@ export default function CheckoutPage({ user }) {
   };
 
   const handleQuantityChange = (productId, change) => {
-    const item = cart.find(i => i.id === productId);
+    const item = cart.find((i) => i.id === productId);
     if (!item) return;
     const newQuantity = Math.max(1, item.quantity + change);
     updateCartItem(productId, newQuantity);
@@ -197,21 +226,23 @@ export default function CheckoutPage({ user }) {
       setLoading(true);
       setError(null);
 
-      const { data: orderResult, error: orderError } = await withTimeout(
-        supabase.rpc('create_order', {
-          p_buyer_id: user.id,
-          p_shop_id: item.shop_id,
-          p_amount: total,
-          p_receiver_name: finalName,
-          p_receiver_phone: finalPhone,
-          p_delivery_city: recipientCity,
-          p_delivery_address: recipientAddress.trim(),
-          p_delivery_longitude: deliveryCoordinates?.lon ?? null,
-          p_delivery_latitude: deliveryCoordinates?.lat ?? null,
-          p_delivery_date: deliveryDate || null,
-          p_gift_message: giftMessage.trim() || null
-        }),
-        CHECKOUT_TIMEOUT_MS
+      const { data: orderResult, error: orderError } = await withRetry(() =>
+        withTimeout(
+          supabase.rpc('create_order', {
+            p_buyer_id: user.id,
+            p_shop_id: item.shop_id,
+            p_amount: total,
+            p_receiver_name: finalName,
+            p_receiver_phone: finalPhone,
+            p_delivery_city: recipientCity,
+            p_delivery_address: recipientAddress.trim(),
+            p_delivery_longitude: deliveryCoordinates?.lon ?? null,
+            p_delivery_latitude: deliveryCoordinates?.lat ?? null,
+            p_delivery_date: deliveryDate || null,
+            p_gift_message: giftMessage.trim() || null
+          }),
+          CHECKOUT_TIMEOUT_MS
+        )
       );
 
       if (orderError) throw orderError;
@@ -224,16 +255,18 @@ export default function CheckoutPage({ user }) {
 
       const orderId = orderResult.order_id;
 
-      const { error: itemsError } = await withTimeout(
-        supabase
-          .from('order_items')
-          .insert({
-            order_id: orderId,
-            product_id: item.id,
-            quantity: item.quantity,
-            price: item.price
-          }),
-        CHECKOUT_TIMEOUT_MS
+      const { error: itemsError } = await withRetry(() =>
+        withTimeout(
+          supabase
+            .from('order_items')
+            .insert({
+              order_id: orderId,
+              product_id: item.id,
+              quantity: item.quantity,
+              price: item.price
+            }),
+          CHECKOUT_TIMEOUT_MS
+        )
       );
 
       if (itemsError) {
@@ -244,19 +277,24 @@ export default function CheckoutPage({ user }) {
         throw itemsError;
       }
 
-      // Очищаем корзину в БД и локально после успешного заказа
-      if (user?.id) {
-        try {
-          await withTimeout(
-            supabase.from('cart').delete().eq('user_id', user.id),
-            5000
-          );
-        } catch (clearErr) {
-          console.warn('Ошибка очистки корзины в БД после заказа:', clearErr);
-        }
+      try {
+        localStorage.removeItem('cart');
+      } catch {
+        // Игнорируем ошибку локального хранилища
       }
-      localStorage.removeItem('cart');
       setCart([]);
+
+      if (user?.id) {
+        supabase
+          .from('cart')
+          .delete()
+          .eq('user_id', user.id)
+          .then(({ error: clearErr }) => {
+            if (clearErr) {
+              console.warn('Ошибка очистки корзины в БД после заказа:', clearErr);
+            }
+          });
+      }
 
       const formattedTotal = total.toLocaleString('ru-RU');
       const formattedBalance =
@@ -313,12 +351,11 @@ export default function CheckoutPage({ user }) {
       <h1 style={{ fontSize: '1.8rem', marginBottom: '8px', color: '#2c2c2c', textAlign: 'center' }}>{t('checkout.title') || 'Оформление заказа'}</h1>
       <p style={{ textAlign: 'center', color: '#666', marginBottom: '25px', fontSize: '0.95rem' }}>{t('checkout.subtitle') || 'Прямая покупка у продавца с гарантией качества'}</p>
 
-      {/* Адаптивный блок товаров (карточки) */}
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.productsHeader') || 'Товары в заказе'}</h2>
-        
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {cart.map(item => (
+          {cart.map((item) => (
             <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px', backgroundColor: '#fcf8f8', borderRadius: '8px', border: '1px solid #f2e6e6', gap: '10px', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 200px' }}>
                 {item.image_url && (
@@ -326,7 +363,7 @@ export default function CheckoutPage({ user }) {
                 )}
                 <div>
                   <div style={{ fontWeight: '600', color: '#333', fontSize: '0.95rem', marginBottom: '4px' }}>{item.name_ru || item.name}</div>
-                  <div style={{ color: '#802c3d', fontWeight: '500', fontSize: '0.9rem' }}>{item.price.toLocaleString()} UZS</div>
+                  <div style={{ color: '#802c3d', fontWeight: '500', fontSize: '0.9rem' }}>{Number(item.price || 0).toLocaleString()} UZS</div>
                 </div>
               </div>
 
@@ -346,10 +383,9 @@ export default function CheckoutPage({ user }) {
         </div>
       </div>
 
-      {/* Данные получателя */}
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', border: '1px solid #eee' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '15px', borderBottom: '2px solid #802c3d', paddingBottom: '10px', color: '#2c2c2c' }}>{t('checkout.receiverTitle') || 'Данные получателя'}</h2>
-        
+
         <div style={{ marginBottom: '15px' }}>
           <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.receiverName') || 'Имя получателя *'}</label>
           <input type="text" value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder={t('checkout.receiverNamePlaceholder') || 'ФИО получателя'} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', outline: 'none' }} />
@@ -363,7 +399,7 @@ export default function CheckoutPage({ user }) {
         <div style={{ marginBottom: '15px' }}>
           <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#444', fontSize: '0.9rem' }}>{t('checkout.deliveryCity') || 'Город доставки'}</label>
           <select value={recipientCity} onChange={(e) => setRecipientCity(e.target.value)} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '1rem', boxSizing: 'border-box', backgroundColor: '#fff', outline: 'none' }}>
-            {cities.map(city => (<option key={city} value={city}>{city}</option>))}
+            {cities.map((city) => (<option key={city} value={city}>{city}</option>))}
           </select>
         </div>
 
@@ -388,13 +424,11 @@ export default function CheckoutPage({ user }) {
         </div>
       </div>
 
-      {/* Итог и оформление */}
       <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', marginBottom: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', textAlign: 'center', border: '1px solid #eee' }}>
         <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#802c3d', marginBottom: '20px' }}>
           {t('checkout.total', { total: calculateTotal().toLocaleString() }) || `Итого: ${calculateTotal().toLocaleString()} UZS`}
         </div>
-        
-        {/* Чекбокс согласия с Публичной офертой */}
+
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', gap: '10px', marginBottom: '20px', textAlign: 'left', backgroundColor: '#fcf8f8', padding: '12px', borderRadius: '8px', border: '1px solid #f2e6e6' }}>
           <input
             id="offer-agreement"

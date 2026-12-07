@@ -10,6 +10,32 @@ const CATEGORY_TRANSLATIONS = {
   'Цветы': { uz: 'Gullar', en: 'Flowers' }
 };
 
+const CATALOG_TIMEOUT_MS = 20000;
+
+function withTimeout(promise, ms, timeoutMessage = 'Loading took too long') {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    })
+  ]);
+}
+
+async function fetchWithRetry(path, retries = 1, delayMs = 600) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await withTimeout(supabaseRestGet(path), CATALOG_TIMEOUT_MS);
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
 export default function Catalog({ user }) {
   const { t, i18n } = useTranslation();
   const [products, setProducts] = useState([]);
@@ -46,8 +72,8 @@ export default function Catalog({ user }) {
     const fetchReferences = async () => {
       try {
         const [catsData, shopsData] = await Promise.all([
-          supabaseRestGet('/categories?select=*&order=name_ru.asc'),
-          supabaseRestGet('/shops?select=id,name,city,owner_id&order=name.asc')
+          fetchWithRetry('/categories?select=*&order=name_ru.asc'),
+          fetchWithRetry('/shops?select=id,name,city,owner_id&order=name.asc')
         ]);
 
         if (cancelled) return;
@@ -78,13 +104,6 @@ export default function Catalog({ user }) {
       }
       setError(null);
 
-      const watchdogTimer = setTimeout(() => {
-        if (!isCancelled()) {
-          setLoading(false);
-          setError('Loading took too long');
-        }
-      }, 8000);
-
       try {
         let path =
           '/products?select=*,shops!inner(id,name,city,owner_id,address,phone,image_url)&order=created_at.desc';
@@ -92,7 +111,7 @@ export default function Catalog({ user }) {
           path += `&category_id=eq.${encodeURIComponent(selectedCategory)}`;
         }
 
-        const productsData = await supabaseRestGet(path);
+        const productsData = await fetchWithRetry(path);
         if (isCancelled()) return;
 
         setProducts(Array.isArray(productsData) ? productsData : []);
@@ -102,7 +121,6 @@ export default function Catalog({ user }) {
         console.warn('Ошибка загрузки товаров:', err);
         setError(err?.message || 'Failed to load products');
       } finally {
-        clearTimeout(watchdogTimer);
         if (!isCancelled()) {
           setLoading(false);
         }
