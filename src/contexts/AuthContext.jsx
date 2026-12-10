@@ -3,7 +3,14 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef } f
 import { supabase } from '../utils/supabaseClient';
 
 const AuthContext = createContext();
-const AUTH_TIMEOUT_MS = 6000;
+const AUTH_TIMEOUT_MS = 8000;
+const OWNER_EMAIL = 'abduvahob.fg@gmail.com';
+
+/* ============================================================
+   ПРАВИЛО (deadlock supabase-js):
+   внутри onAuthStateChange нельзя делать await-вызовы к Supabase.
+   Callback синхронный: сначала setState, загрузка роли — в setTimeout(0).
+   ============================================================ */
 
 function withTimeout(promise, ms, fallbackValue) {
   return Promise.race([
@@ -26,16 +33,13 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(true);
-  const mountedRef = useRef(true);
 
-  // Получение роли с приоритетом для админа по email и безопасным запросом
+  const mountedRef = useRef(true);
+  const roleRequestRef = useRef(0); // защита от устаревших ответов при смене аккаунта
+
   const fetchUserRole = useCallback(async (userId, email) => {
-    if (email === 'abduvahob.fg@gmail.com') {
-      return 'admin';
-    }
-    if (!userId) {
-      return 'user';
-    }
+    if (email === OWNER_EMAIL) return 'admin';
+    if (!userId) return 'user';
 
     try {
       const rolePromise = supabase
@@ -58,40 +62,37 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Инициализация аутентификации
+  // Загрузка роли. Вызывается ТОЛЬКО вне onAuthStateChange.
+  const loadRole = useCallback(async (sessionUser) => {
+    if (!sessionUser) {
+      if (mountedRef.current) setUserRole(null);
+      return;
+    }
+
+    const requestId = ++roleRequestRef.current;
+    const role = await fetchUserRole(sessionUser.id, sessionUser.email);
+
+    // Пока грузили роль — мог смениться аккаунт
+    if (!mountedRef.current) return;
+    if (requestId !== roleRequestRef.current) return;
+
+    setUserRole(role);
+  }, [fetchUserRole]);
+
   useEffect(() => {
     mountedRef.current = true;
 
-    const syncAuthState = async (sessionUser, isInitial = false) => {
-      const currentUser = sessionUser ?? null;
-
-      if (mountedRef.current) {
-        setUser(currentUser);
-      }
-
-      if (!currentUser) {
-        if (mountedRef.current) {
-          setUserRole(null);
-          if (isInitial) setLoading(false);
-        }
-        return;
-      }
-
-      const role = await fetchUserRole(currentUser.id, currentUser.email);
-      if (mountedRef.current) {
-        setUserRole(role);
-        if (isInitial) setLoading(false);
-      }
-    };
+    // Страховка: loading снимется максимум через 10 секунд
+    const hardStop = setTimeout(() => {
+      if (mountedRef.current) setLoading(false);
+    }, 10000);
 
     const initAuth = async () => {
       try {
         const sessionPromise = supabase.auth
           .getSession()
           .then(({ data, error }) => {
-            if (error) {
-              console.warn('Error getting session:', error.message);
-            }
+            if (error) console.warn('Error getting session:', error.message);
             return data?.session?.user ?? null;
           })
           .catch((error) => {
@@ -100,29 +101,49 @@ export function AuthProvider({ children }) {
           });
 
         const initialUser = await withTimeout(sessionPromise, AUTH_TIMEOUT_MS, null);
-        await syncAuthState(initialUser, true);
+
+        if (!mountedRef.current) return;
+        setUser(initialUser);
+        await loadRole(initialUser);
       } catch (error) {
         console.error('Error in initAuth:', error);
-        if (mountedRef.current) {
-          setLoading(false);
-        }
+      } finally {
+        if (mountedRef.current) setLoading(false);
       }
     };
 
     initAuth();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      syncAuthState(session?.user ?? null, false);
+    // ✅ СИНХРОННЫЙ callback: только setState, запрос к БД — через setTimeout(0)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mountedRef.current) return;
+
+      const nextUser = session?.user ?? null;
+
+      if (event === 'SIGNED_OUT' || !nextUser) {
+        roleRequestRef.current++;
+        setUser(null);
+        setUserRole(null);
+        setLoading(false);
+        return;
+      }
+
+      setUser(nextUser);
+
+      setTimeout(() => {
+        if (mountedRef.current) loadRole(nextUser);
+      }, 0);
     });
 
     return () => {
       mountedRef.current = false;
+      clearTimeout(hardStop);
       subscription?.unsubscribe();
     };
-  }, [fetchUserRole]);
+  }, [loadRole]);
 
-  // Функция выхода с очисткой ключей сессии
   const logout = async () => {
+    roleRequestRef.current++;
     setUser(null);
     setUserRole(null);
 
@@ -148,14 +169,15 @@ export function AuthProvider({ children }) {
     }
   };
 
-  // Функции проверки прав
-  const isAdmin = userRole === 'admin' || user?.email === 'abduvahob.fg@gmail.com';
+  const isAdmin = userRole === 'admin' || user?.email === OWNER_EMAIL;
   const isOwner = userRole === 'owner';
   const isSeller = userRole === 'seller';
   const isAdminOrOwner = isAdmin || isOwner;
 
   const value = {
-    user: user ? { ...user, role: user.email === 'abduvahob.fg@gmail.com' ? 'admin' : userRole } : null,
+    user: user
+      ? { ...user, role: user.email === OWNER_EMAIL ? 'admin' : userRole }
+      : null,
     userRole,
     loading,
     logout,
