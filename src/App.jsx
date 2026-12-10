@@ -31,12 +31,14 @@ const MAX_SHOPS = 2;
 const OWNER_EMAIL = 'abduvahob.fg@gmail.com';
 
 /* ============================================================
-   PRODUCTION FIXES (based on Gemini review):
-   1. Queue for pending syncs (no dropped updates)
-   2. Debounced visibility/focus handling
-   3. Timeouts on ALL Supabase calls (including unread counter)
-   4. Specific Realtime filters (no wildcard '*')
-   5. Explicit error checking in mutations
+   ПРАВИЛО (deadlock supabase-js):
+   внутри onAuthStateChange нельзя делать await-вызовы к Supabase.
+   Callback синхронный, работа вынесена в setTimeout(0).
+
+   ОЧЕРЕДЬ СИНХРОНИЗАЦИИ:
+     undefined -> очереди нет
+     null      -> явный выход (logout)
+     object    -> загрузить профиль этого пользователя
    ============================================================ */
 
 const withTimeout = (promise, ms, label) =>
@@ -55,14 +57,13 @@ function App() {
 
   const mountedRef = useRef(true);
   const syncingRef = useRef(false);
-  const pendingUserRef = useRef(null); // Очередь: если пришел новый юзер во время загрузки
+  const pendingUserRef = useRef(undefined);
   const lastSyncRef = useRef(0);
   const loadedUserIdRef = useRef(null);
 
   const loadProfile = useCallback(async (sessionUser) => {
     if (!mountedRef.current) return;
 
-    // Если уже идет загрузка — ставим в очередь и выходим
     if (syncingRef.current) {
       pendingUserRef.current = sessionUser;
       return;
@@ -72,22 +73,37 @@ function App() {
     let currentUser = sessionUser;
 
     try {
-      while (currentUser !== undefined) { // Цикл для обработки очереди
-        pendingUserRef.current = undefined; // Сбрасываем флаг ожидания
-        
-        if (!currentUser) {
+      while (currentUser !== undefined) {
+        pendingUserRef.current = undefined;
+
+        if (currentUser === null) {
           loadedUserIdRef.current = null;
-          setUser(null);
-          setActiveShop(null);
-          setIsSellerMode(false);
-          setLoading(false);
-          break; // Выход из цикла, если logout
+          if (mountedRef.current) {
+            setUser(null);
+            setActiveShop(null);
+            setIsSellerMode(false);
+            setLoading(false);
+          }
+          break;
+        }
+
+        // FIX 1: при смене аккаунта сразу сбрасываем старое состояние,
+        // чтобы данные предыдущего пользователя не мелькали в интерфейсе
+        const isAccountSwitch =
+          loadedUserIdRef.current !== null &&
+          loadedUserIdRef.current !== currentUser.id;
+
+        if (isAccountSwitch) {
+          loadedUserIdRef.current = null;
+          if (mountedRef.current) {
+            setActiveShop(null);
+            setIsSellerMode(false);
+          }
         }
 
         const userEmail = currentUser.email;
         const fallbackRole = userEmail === OWNER_EMAIL ? 'admin' : 'user';
 
-        // 1. Мгновенный рендер базовых данных
         if (mountedRef.current && loadedUserIdRef.current !== currentUser.id) {
           setUser({
             id: currentUser.id,
@@ -99,28 +115,29 @@ function App() {
         }
         if (mountedRef.current) setLoading(false);
 
-        // 2. Параллельная загрузка профиля и магазинов с таймаутами
         const [userRes, shopsRes] = await Promise.all([
           withTimeout(
             supabase.from('users').select('*, role').eq('id', currentUser.id).maybeSingle(),
-            12000, 'Profile'
+            12000,
+            'Profile'
           ),
           withTimeout(
             supabase.from('shops').select('*').eq('owner_id', currentUser.id).limit(MAX_SHOPS),
-            12000, 'Shops'
+            12000,
+            'Shops'
           )
         ]);
 
         const userData = userRes?.data;
         const shopsData = shopsRes?.data || [];
 
-        // 3. Кошельки параллельно с изоляцией ошибок
         const shopsWithWallets = await Promise.all(
           shopsData.map(async (shop) => {
             try {
               const { data: wallet } = await withTimeout(
                 supabase.from('shop_wallets').select('*').eq('shop_id', shop.id).maybeSingle(),
-                10000, 'Wallet'
+                10000,
+                'Wallet'
               );
               return { ...shop, wallet: wallet || null };
             } catch {
@@ -131,7 +148,16 @@ function App() {
 
         if (!mountedRef.current) break;
 
-        const assignedRole = userEmail === OWNER_EMAIL ? 'admin' : (userData?.role || 'user');
+        // Если пока грузились — пришёл другой аккаунт, эти данные устарели
+        const next = pendingUserRef.current;
+        if (next !== undefined && (next === null || next.id !== currentUser.id)) {
+          currentUser = next;
+          continue;
+        }
+
+        const assignedRole =
+          userEmail === OWNER_EMAIL ? 'admin' : (userData?.role || 'user');
+
         loadedUserIdRef.current = currentUser.id;
 
         setUser({
@@ -148,7 +174,6 @@ function App() {
           return shopsWithWallets.find((s) => s.id === prev.id) || shopsWithWallets[0];
         });
 
-        // Проверяем, не пришел ли новый пользователь пока мы грузились
         currentUser = pendingUserRef.current;
       }
     } catch (error) {
@@ -168,7 +193,11 @@ function App() {
 
     (async () => {
       try {
-        const { data: { session } } = await withTimeout(supabase.auth.getSession(), 8000, 'Session');
+        const { data: { session } } = await withTimeout(
+          supabase.auth.getSession(),
+          8000,
+          'Session'
+        );
         await loadProfile(session?.user || null);
       } catch (error) {
         console.warn('Ошибка инициализации:', error?.message || error);
@@ -176,22 +205,13 @@ function App() {
       }
     })();
 
-    // Синхронный callback + setTimeout(0) — защита от deadlock
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mountedRef.current) return;
 
       if (event === 'SIGNED_OUT') {
-        pendingUserRef.current = null;
-        if (!syncingRef.current) {
-          loadedUserIdRef.current = null;
-          setUser(null);
-          setActiveShop(null);
-          setIsSellerMode(false);
-          setLoading(false);
-        } else {
-          // Если идет загрузка, просто ставим null в очередь
-          pendingUserRef.current = null; 
-        }
+        setTimeout(() => {
+          if (mountedRef.current) loadProfile(null);
+        }, 0);
         return;
       }
 
@@ -202,18 +222,25 @@ function App() {
       }
     });
 
-    // Debounced visibility handler
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !mountedRef.current) return;
+
       const now = Date.now();
-      if (now - lastSyncRef.current < 3000) return; // Защита от дублей
+      if (now - lastSyncRef.current < 3000) return;
       lastSyncRef.current = now;
 
       setTimeout(async () => {
         try {
-          const { data: { session } } = await withTimeout(supabase.auth.getSession(), 8000, 'Session');
-          if (session?.user && mountedRef.current) await loadProfile(session.user);
-        } catch (e) { /* ignore */ }
+          const { data: { session } } = await withTimeout(
+            supabase.auth.getSession(),
+            8000,
+            'Session'
+          );
+          if (!mountedRef.current) return;
+          if (session?.user) await loadProfile(session.user);
+        } catch (e) {
+          /* состояние уже установлено */
+        }
       }, 0);
     };
 
@@ -239,7 +266,6 @@ function App() {
         .select()
         .single();
 
-      // Явная проверка ошибки (RLS или constraints)
       if (walletError) throw walletError;
 
       setUser((prev) =>
@@ -254,7 +280,7 @@ function App() {
       setActiveShop({ ...newShop, wallet });
     } catch (error) {
       console.error('Ошибка создания кошелька магазина:', error);
-      alert('Не удалось создать кошелек для магазина: ' + error.message);
+      alert('Не удалось создать кошелек для магазина: ' + (error?.message || error));
     }
   };
 
@@ -311,23 +337,34 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
     }
 
     let active = true;
+    let debounceTimer = null;
+    let running = false;
+    let rerun = false;
 
     const countUnreadMessages = async () => {
+      // FIX 2: не запускаем параллельные подсчёты — ставим флаг на повтор
+      if (running) {
+        rerun = true;
+        return;
+      }
+      running = true;
+
       try {
         let conversationIds = [];
 
-        // Таймауты на запросы заказов
         if (user.isSeller && activeShop) {
           const { data: orders } = await withTimeout(
             supabase.from('orders').select('buyer_id').eq('shop_id', activeShop.id),
-            8000, 'Orders'
+            8000,
+            'Orders'
           ).catch(() => ({ data: [] }));
-          
+
           if (orders?.length) conversationIds = orders.map((o) => o.buyer_id);
 
           const { data: directMsgs } = await withTimeout(
             supabase.from('messages').select('conversation_id').eq('recipient_id', user.id),
-            8000, 'DirectMsgs'
+            8000,
+            'DirectMsgs'
           ).catch(() => ({ data: [] }));
 
           if (directMsgs?.length) {
@@ -336,7 +373,8 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         } else {
           const { data: orders } = await withTimeout(
             supabase.from('orders').select('shop_id').eq('buyer_id', user.id),
-            8000, 'Orders'
+            8000,
+            'Orders'
           ).catch(() => ({ data: [] }));
 
           if (orders?.length) conversationIds = orders.map((o) => o.shop_id);
@@ -351,30 +389,48 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         }
 
         const { count } = await withTimeout(
-          supabase.from('messages').select('*', { count: 'exact', head: true })
+          supabase
+            .from('messages')
+            .select('*', { count: 'exact', head: true })
             .in('conversation_id', conversationIds)
             .eq('is_read', false)
             .neq('sender_id', user.id),
-          8000, 'UnreadCount'
+          8000,
+          'UnreadCount'
         ).catch(() => ({ count: 0 }));
 
         if (active) setTotalUnreadCount(count || 0);
       } catch (err) {
         console.error('Ошибка подсчета непрочитанных:', err);
+      } finally {
+        running = false;
+        if (rerun && active) {
+          rerun = false;
+          scheduleCount();
+        }
       }
     };
 
-    countUnreadMessages();
+    // FIX 2: debounce 400 мс — пачка сообщений даёт один запрос к БД
+    function scheduleCount() {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        if (active) countUnreadMessages();
+      }, 400);
+    }
 
-    // Точечная подписка (INSERT/UPDATE), без wildcard '*'
+    scheduleCount();
+
     const channel = supabase
       .channel('unread-messages-counter')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => countUnreadMessages())
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, () => countUnreadMessages())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => scheduleCount())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, () => scheduleCount())
       .subscribe();
 
     return () => {
       active = false;
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
   }, [user?.id, user?.isSeller, activeShop?.id]);
