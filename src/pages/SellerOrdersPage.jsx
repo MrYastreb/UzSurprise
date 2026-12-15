@@ -1,4 +1,5 @@
 // src/pages/SellerOrdersPage.jsx
+// Модель статусов: pending → confirmed → in_delivery → completed (+ cancelled из pending/confirmed)
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -22,16 +23,12 @@ const playOrderSound = () => {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)();
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
-
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
-
     oscillator.frequency.value = 600;
     oscillator.type = 'square';
-
     gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
     gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1);
-
     oscillator.start(audioContext.currentTime);
     oscillator.stop(audioContext.currentTime + 1);
   } catch (err) {
@@ -68,7 +65,6 @@ export default function SellerOrdersPage({ activeShop }) {
   const [uploadingDelivery, setUploadingDelivery] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [notificationPermission, setNotificationPermission] = useState('default');
-
   const activeShopId = activeShop?.id || null;
   const hasLoadedOnceRef = useRef(false);
 
@@ -102,27 +98,22 @@ export default function SellerOrdersPage({ activeShop }) {
         }
         return;
       }
-
       if (showSpinner) {
         setLoading(true);
       }
       setError(null);
-
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
           setError('Не удалось загрузить заказы (превышено время ожидания)');
         }
       }, 8000);
-
       try {
         const path =
           `/orders?select=id,total_amount,status,created_at,cancellation_reason,delivery_address,receiver_name,receiver_phone,delivery_city,delivery_longitude,delivery_latitude,delivery_photo_url,buyer_id,order_items(id,quantity,price,products(name_ru,image_url))` +
           `&shop_id=eq.${encodeURIComponent(activeShopId)}&order=created_at.desc`;
-
         const data = await supabaseRestGet(path);
         if (isCancelled()) return;
-
         setOrders(Array.isArray(data) ? data : []);
         setError(null);
         hasLoadedOnceRef.current = true;
@@ -142,7 +133,6 @@ export default function SellerOrdersPage({ activeShop }) {
 
   useEffect(() => {
     let cancelled = false;
-
     if (activeShopId) {
       fetchOrders({
         showSpinner: !hasLoadedOnceRef.current,
@@ -154,7 +144,6 @@ export default function SellerOrdersPage({ activeShop }) {
       setLoading(false);
       setOrders([]);
     }
-
     return () => {
       cancelled = true;
     };
@@ -163,7 +152,6 @@ export default function SellerOrdersPage({ activeShop }) {
   // Real-time подписка на новые заказы
   useEffect(() => {
     if (!activeShopId) return;
-
     const channel = supabase
       .channel(`shop-orders:${activeShopId}`)
       .on(
@@ -181,9 +169,7 @@ export default function SellerOrdersPage({ activeShop }) {
             }
             return [payload.new, ...prev];
           });
-
           playOrderSound();
-
           if (document.hidden) {
             showBrowserNotification(
               '🛒 Новый заказ!',
@@ -197,7 +183,6 @@ export default function SellerOrdersPage({ activeShop }) {
         }
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
@@ -217,16 +202,13 @@ export default function SellerOrdersPage({ activeShop }) {
     }
     try {
       setRejectingOrderId(selectedOrderId);
-
       const { data: refundResult, error: refundError } = await withTimeout(
         supabase.rpc('refund_order_payment', { p_order_id: selectedOrderId }),
         ACTION_TIMEOUT_MS
       );
-
       if (refundError || !refundResult?.success) {
         throw refundError || new Error(refundResult?.error || 'Ошибка возврата средств');
       }
-
       const { error: updateError } = await withTimeout(
         supabase
           .from('orders')
@@ -234,11 +216,9 @@ export default function SellerOrdersPage({ activeShop }) {
           .eq('id', selectedOrderId),
         ACTION_TIMEOUT_MS
       );
-
       if (updateError) {
         throw updateError;
       }
-
       setShowRejectModal(false);
       setSelectedOrderId(null);
       setRejectReason('');
@@ -297,9 +277,7 @@ export default function SellerOrdersPage({ activeShop }) {
     }
     try {
       setUploadingDelivery(true);
-
       const currentOrder = orders.find((o) => o.id === deliveryOrderId);
-
       const fileExt = deliveryPhotoFile.name.split('.').pop() || 'jpg';
       const fileName = `${deliveryOrderId}_${Date.now()}.${fileExt}`;
       const { error: uploadError } = await withTimeout(
@@ -308,13 +286,10 @@ export default function SellerOrdersPage({ activeShop }) {
           .upload(fileName, deliveryPhotoFile),
         15000
       );
-
       if (uploadError) throw uploadError;
-
       const { data: { publicUrl } } = supabase.storage
         .from('delivery-photos')
         .getPublicUrl(fileName);
-
       const { data, error: completeError } = await withTimeout(
         supabase.rpc('complete_order_delivery', {
           p_order_id: deliveryOrderId,
@@ -322,32 +297,26 @@ export default function SellerOrdersPage({ activeShop }) {
         }),
         ACTION_TIMEOUT_MS
       );
-
       if (completeError) throw completeError;
-
       if (!data?.success) {
         alert('Ошибка: ' + data?.error);
         return;
       }
-
-      const sellerShare = parseFloat(data.seller_share) || 0;
-      const platformShare = parseFloat(data.platform_share) || 0;
       const receivedAmount =
-        parseFloat(data.total_amount ?? data.order_amount ?? currentOrder?.total_amount) ||
-        sellerShare + platformShare;
+        parseFloat(data.total_amount ?? data.order_amount ?? currentOrder?.total_amount) || 0;
       const debtAmount =
-        platformShare > 0 ? platformShare : Math.round(receivedAmount * 0.05 * 100) / 100;
-
+        parseFloat(data.platform_share) > 0
+          ? parseFloat(data.platform_share)
+          : Math.round(receivedAmount * 0.05 * 100) / 100;
       setShowDeliveryModal(false);
       setDeliveryOrderId(null);
       setDeliveryPhotoFile(null);
       await fetchOrders({ showSpinner: false });
       await refreshBalance();
-
       alert(
-        `✅ Доставка подтверждена!\n\n` +
-        `💰 Поступило: ${receivedAmount.toLocaleString('ru-RU')} UZS (100%)\n` +
-        `📌 Долг платформе: ${debtAmount.toLocaleString('ru-RU')} UZS (5%)`
+        `✅ Доставка подтверждена, заказ завершён!\n\n` +
+        `💰 Эскроу поступил в кошелёк магазина: ${receivedAmount.toLocaleString('ru-RU')} UZS\n` +
+        `📌 Начислен долг платформе (5%): ${debtAmount.toLocaleString('ru-RU')} UZS`
       );
     } catch (err) {
       console.error('Ошибка подтверждения доставки:', err);
@@ -388,11 +357,10 @@ export default function SellerOrdersPage({ activeShop }) {
       }
     }
     const statusMap = {
-      'created': { text: 'Новый', color: '#e91e63' },
-      'paid': { text: 'Оплачен', color: '#ff9800' },
-      'shipped': { text: 'Отправлен', color: '#2196f3' },
-      'delivered': { text: 'Доставлен', color: '#4caf50' },
-      'completed': { text: 'Завершён', color: '#4caf50' }
+      pending: { text: 'Ожидает подтверждения', color: '#ff9800' },
+      confirmed: { text: 'Подтверждён', color: '#2196f3' },
+      in_delivery: { text: 'В доставке', color: '#9c27b0' },
+      completed: { text: 'Завершён', color: '#4caf50' }
     };
     const config = statusMap[order.status] || { text: order.status, color: '#333' };
     return <span style={{ color: config.color, fontWeight: 'bold' }}>{config.text}</span>;
@@ -400,9 +368,9 @@ export default function SellerOrdersPage({ activeShop }) {
 
   const filteredOrders = orders.filter((order) => {
     if (activeTab === 'active') {
-      return ['created', 'paid', 'shipped'].includes(order.status);
+      return ['pending', 'confirmed', 'in_delivery'].includes(order.status);
     } else {
-      return ['delivered', 'completed', 'cancelled'].includes(order.status);
+      return ['completed', 'cancelled'].includes(order.status);
     }
   });
 
@@ -472,13 +440,11 @@ export default function SellerOrdersPage({ activeShop }) {
       <h1 style={{ fontSize: '1.75rem', marginBottom: '20px', color: '#333', wordBreak: 'break-word' }}>
         {t('sellerOrdersPage.title')}{activeShop.name}
       </h1>
-
       {notificationPermission === 'denied' && (
         <div style={{ padding: '10px', backgroundColor: '#fff3cd', borderRadius: '8px', marginBottom: '15px', fontSize: '0.9rem', boxSizing: 'border-box' }}>
           {t('sellerOrdersPage.notificationsDisabled')}
         </div>
       )}
-
       {/* Переключение вкладок */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', width: '100%', marginBottom: '20px', backgroundColor: '#f0f0f0', padding: '4px', borderRadius: '10px', boxSizing: 'border-box' }}>
         <button
@@ -522,9 +488,7 @@ export default function SellerOrdersPage({ activeShop }) {
           {t('sellerOrdersPage.archiveTab')}
         </button>
       </div>
-
       {error && <div style={{ color: 'red', marginBottom: '15px' }}>{error}</div>}
-
       {filteredOrders.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px', color: '#666', backgroundColor: 'white', borderRadius: '12px', border: '1px solid #e0e0e0' }}>
           <p style={{ fontSize: '1.1rem' }}>{t('sellerOrdersPage.noOrders')}</p>
@@ -534,7 +498,6 @@ export default function SellerOrdersPage({ activeShop }) {
           const orderItem = order.order_items?.[0];
           const product = orderItem?.products;
           const isBusy = updatingOrderId === order.id || rejectingOrderId === order.id;
-
           return (
             <div
               key={order.id}
@@ -557,7 +520,6 @@ export default function SellerOrdersPage({ activeShop }) {
                   {new Date(order.created_at).toLocaleString()}
                 </span>
               </div>
-
               {product && (
                 <div style={{
                   display: 'flex',
@@ -583,7 +545,6 @@ export default function SellerOrdersPage({ activeShop }) {
                   </div>
                 </div>
               )}
-
               <div style={{
                 backgroundColor: '#e3f2fd',
                 padding: '10px',
@@ -621,7 +582,6 @@ export default function SellerOrdersPage({ activeShop }) {
                   </a>
                 )}
               </div>
-
               {order.cancellation_reason && (
                 <div style={{
                   padding: '10px',
@@ -634,7 +594,6 @@ export default function SellerOrdersPage({ activeShop }) {
                   <strong>Причина отмены:</strong> {order.cancellation_reason}
                 </div>
               )}
-
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                 <div style={{ fontSize: '1rem', fontWeight: 'bold' }}>
                   Сумма: {order.total_amount} UZS
@@ -643,12 +602,11 @@ export default function SellerOrdersPage({ activeShop }) {
                   Статус: {getStatusBadge(order)}
                 </div>
               </div>
-
-              {order.status === 'created' && (
+              {order.status === 'pending' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
                     disabled={isBusy}
-                    onClick={() => updateOrderStatus(order.id, 'paid')}
+                    onClick={() => updateOrderStatus(order.id, 'confirmed')}
                     style={{
                       width: '100%',
                       backgroundColor: isBusy ? '#9e9e9e' : '#4caf50',
@@ -704,12 +662,11 @@ export default function SellerOrdersPage({ activeShop }) {
                   </button>
                 </div>
               )}
-
-              {order.status === 'paid' && (
+              {order.status === 'confirmed' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
                     disabled={isBusy}
-                    onClick={() => updateOrderStatus(order.id, 'shipped')}
+                    onClick={() => updateOrderStatus(order.id, 'in_delivery')}
                     style={{
                       width: '100%',
                       backgroundColor: isBusy ? '#90caf9' : '#2196f3',
@@ -765,8 +722,7 @@ export default function SellerOrdersPage({ activeShop }) {
                   </button>
                 </div>
               )}
-
-              {order.status === 'shipped' && (
+              {order.status === 'in_delivery' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '12px', width: '100%', boxSizing: 'border-box' }}>
                   <button
                     disabled={isBusy || uploadingDelivery}
@@ -811,7 +767,6 @@ export default function SellerOrdersPage({ activeShop }) {
           );
         })
       )}
-
       {/* Модальное окно отклонения заказа */}
       {showRejectModal && (
         <div style={{
@@ -885,7 +840,6 @@ export default function SellerOrdersPage({ activeShop }) {
           </div>
         </div>
       )}
-
       {/* Модальное окно подтверждения доставки */}
       {showDeliveryModal && (
         <div style={{
@@ -909,7 +863,7 @@ export default function SellerOrdersPage({ activeShop }) {
           }}>
             <h3 style={{ marginTop: 0, marginBottom: '15px' }}>Подтверждение доставки</h3>
             <p style={{ fontSize: '0.9rem', color: '#666', marginBottom: '15px' }}>
-              Сделайте фото получателя с товаром через камеру или выберите файл для завершения заказа и получения оплаты.
+              Сделайте фото получателя с товаром через камеру или выберите файл для завершения заказа. Эскроу поступит в кошелёк магазина, комиссия 5% будет начислена как долг платформе.
             </p>
             <div style={{ marginBottom: '15px' }}>
               <label style={{
