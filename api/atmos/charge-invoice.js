@@ -28,7 +28,6 @@ async function getCardTokenForShop(supabase, shop) {
       .order('is_default', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(1);
-
     if (!error && tokens && tokens.length > 0 && tokens[0].card_id) {
       return {
         source: 'atmos_card_tokens',
@@ -37,7 +36,6 @@ async function getCardTokenForShop(supabase, shop) {
       };
     }
   }
-
   // Запасной вариант: колонка atmos_card_token в таблице shops
   if (shop?.atmos_card_token && String(shop.atmos_card_token).trim() !== '') {
     return {
@@ -46,7 +44,6 @@ async function getCardTokenForShop(supabase, shop) {
       cardMaskedPan: shop.atmos_card_mask || null,
     };
   }
-
   return null;
 }
 
@@ -55,7 +52,6 @@ async function chargeViaAtmosLive({ amountTiyn, accountId, cardToken }) {
   if (!storeIdRaw) {
     throw new Error('Missing ATMOS_STORE_ID');
   }
-
   const storeId = isNaN(Number(storeIdRaw)) ? storeIdRaw : Number(storeIdRaw);
   const terminalIdRaw = process.env.ATMOS_TERMINAL_ID;
 
@@ -71,7 +67,6 @@ async function chargeViaAtmosLive({ amountTiyn, accountId, cardToken }) {
       ? terminalIdRaw
       : Number(terminalIdRaw);
   }
-
   const createRes = await atmosPost('/merchant/pay/create', createPayload);
   const transactionId = createRes.data?.transaction_id;
   if (!createRes.httpOk || !isAtmosOk(createRes.data) || !transactionId) {
@@ -128,7 +123,6 @@ async function chargeSingleInvoice(supabase, invoice, { mockMode, simulateError 
     .select('id, name, owner_id, commission_debt, atmos_card_token, atmos_card_mask')
     .eq('id', invoice.shop_id)
     .single();
-
   if (shopError || !shop) {
     throw new Error(`Shop not found for invoice ${invoice.id}: ${shopError?.message || ''}`);
   }
@@ -187,7 +181,6 @@ async function chargeSingleInvoice(supabase, invoice, { mockMode, simulateError 
     p_external_tx_id: externalTransactionId,
     p_amount: remainingDue,
   });
-
   if (rpcError) {
     throw new Error(`mark_commission_invoice_paid failed: ${rpcError.message}`);
   }
@@ -232,7 +225,6 @@ export default async function handler(req, res) {
         .select('*')
         .eq('id', body.invoice_id)
         .single();
-
       if (error || !invoice) {
         return res.status(404).json({
           status: 0,
@@ -240,7 +232,6 @@ export default async function handler(req, res) {
           invoice_id: body.invoice_id,
         });
       }
-
       const result = await chargeSingleInvoice(supabase, invoice, { mockMode, simulateError });
       const httpStatus = result.status === 'failed' ? 400 : 200;
       return res.status(httpStatus).json({
@@ -250,13 +241,13 @@ export default async function handler(req, res) {
       });
     }
 
+    // ИСПРАВЛЕНО: просроченные счета тоже догоняются пакетным списанием
     const { data: invoices, error: listError } = await supabase
       .from('shop_commission_invoices')
       .select('*')
-      .in('status', ['pending', 'partially_paid'])
+      .in('status', ['pending', 'partially_paid', 'overdue'])
       .order('created_at', { ascending: true })
       .limit(50);
-
     if (listError) {
       throw new Error(`Failed to load pending invoices: ${listError.message}`);
     }
