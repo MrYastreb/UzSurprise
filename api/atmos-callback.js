@@ -1,4 +1,7 @@
 // api/atmos-callback.js
+// Webhook ATMOS: уведомление о результате списания по счёту комиссии.
+// Деньги подтверждает ТОЛЬКО каноническое ядро:
+// mark_commission_invoice_paid(p_invoice_id, p_provider, p_external_tx_id, p_amount) -> pay_commission_invoice.
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -11,31 +14,26 @@ function extractToken(req, body) {
     req.headers['x-callback-token'] ||
     req.headers['x-api-key'] ||
     '';
-
   const authHeader = req.headers['authorization'] || '';
   const bearerToken = authHeader.startsWith('Bearer ')
     ? authHeader.slice(7).trim()
     : '';
-
   const bodyToken =
     body?.secret ||
     body?.token ||
     body?.api_key ||
     '';
-
   return String(headerToken || bearerToken || bodyToken || '').trim();
 }
 
 function isPaymentSuccessful(body) {
   if (typeof body?.success === 'boolean') return body.success;
   if (body?.status === 1 || body?.status === '1') return true;
-
   const normalizedStatus = String(
     body?.status ?? body?.state ?? body?.payment_status ?? ''
   )
     .trim()
     .toLowerCase();
-
   return [
     'paid',
     'partially_paid',
@@ -51,13 +49,11 @@ function isPaymentSuccessful(body) {
 function isPaymentFailed(body) {
   if (body?.success === false) return true;
   if (body?.status === 0 || body?.status === '0') return true;
-
   const normalizedStatus = String(
     body?.status ?? body?.state ?? body?.payment_status ?? ''
   )
     .trim()
     .toLowerCase();
-
   return ['failed', 'error', 'rejected', 'declined', 'cancelled', 'canceled'].includes(
     normalizedStatus
   );
@@ -96,7 +92,6 @@ function extractAmount(body) {
     body?.sum ??
     body?.payload?.amount ??
     null;
-
   if (raw === null || raw === undefined || raw === '') return null;
   const num = Number(raw);
   return Number.isFinite(num) ? num : NaN;
@@ -157,7 +152,6 @@ export default async function handler(req, res) {
 
   const externalPaymentId = extractExternalPaymentId(body);
   const incomingAmount = extractAmount(body);
-
   if (Number.isNaN(incomingAmount)) {
     return res.status(400).json({
       status: 0,
@@ -183,11 +177,20 @@ export default async function handler(req, res) {
         message: 'Database error while reading invoice'
       });
     }
-
     if (!invoice) {
       return res.status(404).json({
         status: 0,
         message: 'Invoice not found'
+      });
+    }
+
+    // Идемпотентность: повторный колбэк по закрытому счёту не платит дважды
+    if (invoice.status === 'paid' || invoice.status === 'cancelled') {
+      return res.status(200).json({
+        status: 1,
+        message: 'Invoice already closed',
+        invoice_id: invoiceId,
+        invoice_status: invoice.status
       });
     }
 
@@ -216,9 +219,9 @@ export default async function handler(req, res) {
       }
     }
 
+    // Неуспешное списание: денег не касаемся, счёт помечаем failed (если ещё не закрыт)
     if (!isPaymentSuccessful(body)) {
       let nextStatus = invoice.status;
-
       if (isPaymentFailed(body) && invoice.status !== 'paid') {
         const { data: failedRow } = await supabase
           .from('shop_commission_invoices')
@@ -226,18 +229,15 @@ export default async function handler(req, res) {
           .eq('id', invoiceId)
           .select('status')
           .maybeSingle();
-
         if (failedRow?.status) {
           nextStatus = failedRow.status;
         }
       }
-
       console.info('[ATMOS Callback] Non-paid status received', {
         invoiceId,
         rawStatus: body?.status ?? body?.state ?? body?.payment_status ?? null,
         resultingStatus: nextStatus
       });
-
       return res.status(200).json({
         status: 1,
         message: 'Callback received',
@@ -246,16 +246,21 @@ export default async function handler(req, res) {
       });
     }
 
+    // ИСПРАВЛЕНО: канонические имена параметров + защита от null-суммы
+    const payAmount =
+      incomingAmount !== null && incomingAmount > 0
+        ? Math.min(incomingAmount, remainingDue)
+        : remainingDue;
+
     const { data: updatedInvoice, error: rpcError } = await supabase.rpc(
       'mark_commission_invoice_paid',
       {
         p_invoice_id: invoiceId,
-        p_external_payment_id: externalPaymentId,
-        p_payment_provider: 'atmos',
-        p_paid_amount: incomingAmount
+        p_provider: 'atmos',
+        p_external_tx_id: externalPaymentId,
+        p_amount: payAmount
       }
     );
-
     if (rpcError) {
       console.error('[ATMOS Callback] RPC mark_commission_invoice_paid error:', rpcError.message);
       return res.status(500).json({
