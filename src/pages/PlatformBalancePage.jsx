@@ -1,6 +1,7 @@
 // src/pages/PlatformBalancePage.jsx
 // Финансовая модель: баланс = полученная комиссия; долг = невыставленное + неоплаченные счета;
 // оплаты только через create_commission_invoice / pay_commission_invoice (серверные функции).
+// Магазины отсортированы по последним изменениям (сверху — самые свежие); добавлена дата последней оплаты.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +12,6 @@ const SETTLEMENT_TIMEOUT_MS = 15000;
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-// ИСПРАВЛЕНО: 'overdue' включён в живые статусы — просроченный счёт видим и оплачиваем
 const LIVE_INVOICE_STATUSES = ['pending', 'unpaid', 'processing', 'partially_paid', 'overdue'];
 
 const INVOICE_BADGE = {
@@ -53,6 +53,25 @@ function isWithinRange(dateStr, startMs, endMs) {
   return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
 }
 
+function toMs(dateStr) {
+  if (!dateStr) return 0;
+  const ms = new Date(dateStr).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
 function feeOf(order) {
   const c = parseFloat(order.commission_amount);
   if (!Number.isNaN(c) && c > 0) return c;
@@ -76,7 +95,7 @@ function readStoredAccessToken() {
     if (typeof parsed?.access_token === 'string' && parsed.access_token) return parsed.access_token;
     if (Array.isArray(parsed) && typeof parsed[0]?.access_token === 'string') return parsed[0].access_token;
   } catch {
-    // Используем anon key при недоступности localStorage
+    // anon key fallback
   }
   return null;
 }
@@ -187,6 +206,14 @@ export default function PlatformBalancePage() {
       if (uninvoicedError) console.warn('Не удалось загрузить невыставленные заказы:', uninvoicedError);
       const uninvoicedOrders = Array.isArray(uninvoicedData) ? uninvoicedData : [];
 
+      // Все completed-заказы за всё время: для сортировки по последним изменениям
+      const { data: completedAllData, error: completedAllError } = await supabase
+        .from('orders')
+        .select('shop_id, completed_at, created_at')
+        .eq('status', 'completed');
+      if (completedAllError) console.warn('Не удалось загрузить историю завершений:', completedAllError);
+      const completedAll = Array.isArray(completedAllData) ? completedAllData : [];
+
       const { data: invoicesData, error: invoicesError } = await supabase
         .from('shop_commission_invoices')
         .select('id, shop_id, total_due, paid_amount, status, paid_at, created_at')
@@ -207,15 +234,37 @@ export default function PlatformBalancePage() {
       const liveByShop = new Map();
       const paidTodayByShop = new Map();
       const hasPaidByShop = new Map();
+      const lastPaymentByShop = new Map();
+      const lastInvoiceTouchByShop = new Map();
       for (const inv of allInvoices) {
         if (LIVE_INVOICE_STATUSES.includes(inv.status) && !liveByShop.has(inv.shop_id)) {
           liveByShop.set(inv.shop_id, inv);
         }
+        const paidMs = toMs(inv.paid_at);
+        const touchMs = Math.max(paidMs, toMs(inv.created_at));
+        lastInvoiceTouchByShop.set(
+          inv.shop_id,
+          Math.max(lastInvoiceTouchByShop.get(inv.shop_id) || 0, touchMs)
+        );
         if (inv.status === 'paid') {
           hasPaidByShop.set(inv.shop_id, true);
+          if (paidMs > 0) {
+            const prev = lastPaymentByShop.get(inv.shop_id);
+            if (!prev || paidMs > prev.ms) {
+              lastPaymentByShop.set(inv.shop_id, { ms: paidMs, iso: inv.paid_at });
+            }
+          }
           if (isWithinRange(inv.paid_at, startMs, endMs)) {
             paidTodayByShop.set(inv.shop_id, (paidTodayByShop.get(inv.shop_id) || 0) + (parseFloat(inv.paid_amount) || 0));
           }
+        }
+      }
+
+      const lastCompletedByShop = new Map();
+      for (const o of completedAll) {
+        const ms = toMs(o.completed_at || o.created_at);
+        if (ms > 0) {
+          lastCompletedByShop.set(o.shop_id, Math.max(lastCompletedByShop.get(o.shop_id) || 0, ms));
         }
       }
 
@@ -232,6 +281,14 @@ export default function PlatformBalancePage() {
         else if (uninvoicedDebt > 0) badge = { label: 'Не выставлен', type: 'unpaid' };
         else if (hasPaidByShop.get(shop.id)) badge = { label: 'Оплачен', type: 'paid' };
         else badge = { label: 'Нет счёта', type: 'none' };
+
+        const lastPayment = lastPaymentByShop.get(shop.id) || null;
+        const lastActivityMs = Math.max(
+          lastPayment?.ms || 0,
+          lastInvoiceTouchByShop.get(shop.id) || 0,
+          lastCompletedByShop.get(shop.id) || 0
+        );
+
         return {
           shopId: shop.id,
           shopName: shop.name || 'Без названия',
@@ -243,10 +300,15 @@ export default function PlatformBalancePage() {
           liveInvoice: live,
           liveRest,
           paidToday: Math.round((paidTodayByShop.get(shop.id) || 0) * 100) / 100,
+          lastPaymentIso: lastPayment?.iso || null,
+          lastActivityMs,
           badgeLabel: badge.label,
           badgeType: badge.type
         };
       });
+
+      // Сортировка: сверху магазины с самыми свежими изменениями
+      rows.sort((a, b) => (b.lastActivityMs - a.lastActivityMs) || a.shopName.localeCompare(b.shopName, 'ru'));
 
       const totalUninvoiced = Math.round(Array.from(uninvoicedByShop.values()).reduce((s, v) => s + v, 0) * 100) / 100;
 
@@ -340,7 +402,7 @@ export default function PlatformBalancePage() {
   });
 
   return (
-    <div style={{ padding: '20px', maxWidth: '1050px', margin: '0 auto' }}>
+    <div style={{ padding: '20px', maxWidth: '1150px', margin: '0 auto' }}>
       <h1 style={{ marginBottom: '24px', textAlign: 'center' }}>{t('platformBalancePage.title')}</h1>
       <div style={{ padding: '28px', backgroundColor: '#e8f5e9', borderRadius: '12px', textAlign: 'center', marginBottom: '24px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
         <div style={{ fontSize: '1.15rem', color: '#555', marginBottom: '8px' }}>{t('platformBalancePage.currentBalance')}</div>
@@ -377,7 +439,12 @@ export default function PlatformBalancePage() {
       )}
       <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflowX: 'auto' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Магазины за сегодня ({dateLabel}, 00:00 – 24:00)</h2>
+          <div>
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Магазины за сегодня ({dateLabel}, 00:00 – 24:00)</h2>
+            <div style={{ fontSize: '0.8rem', color: '#888', marginTop: '4px' }}>
+              Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа)
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => fetchPlatformData({ showSpinner: true })}
@@ -396,6 +463,7 @@ export default function PlatformBalancePage() {
               <th style={{ padding: '12px 16px' }}>Долг за сегодня (5%)</th>
               <th style={{ padding: '12px 16px' }}>Долг магазина</th>
               <th style={{ padding: '12px 16px' }}>Оплачено сегодня</th>
+              <th style={{ padding: '12px 16px' }}>Последняя оплата</th>
               <th style={{ padding: '12px 16px' }}>Статус</th>
               <th style={{ padding: '12px 16px', textAlign: 'right' }}>Действие</th>
             </tr>
@@ -403,7 +471,7 @@ export default function PlatformBalancePage() {
           <tbody>
             {shopsSummary.length === 0 ? (
               <tr>
-                <td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>Магазины не найдены</td>
+                <td colSpan={9} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>Магазины не найдены</td>
               </tr>
             ) : (
               shopsSummary.map((row) => {
@@ -416,6 +484,7 @@ export default function PlatformBalancePage() {
                     <td style={{ padding: '12px 16px', fontWeight: '700', color: row.todayDebt > 0 ? '#d63384' : '#555' }}>{row.todayDebt.toLocaleString('ru-RU')} UZS</td>
                     <td style={{ padding: '12px 16px', fontWeight: '700', color: row.commissionDebt > 0 ? '#d63384' : '#555' }}>{row.commissionDebt.toLocaleString('ru-RU')} UZS</td>
                     <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600' }}>{row.paidToday.toLocaleString('ru-RU')} UZS</td>
+                    <td style={{ padding: '12px 16px', color: '#555', whiteSpace: 'nowrap' }}>{fmtDateTime(row.lastPaymentIso)}</td>
                     <td style={{ padding: '12px 16px' }}>
                       <span style={badgeStyle(row.badgeType)}>{row.badgeLabel}</span>
                     </td>

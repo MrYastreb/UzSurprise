@@ -4,12 +4,27 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../utils/supabaseClient';
+import LastCompletedOrderStat from '../components/LastCompletedOrderStat';
+
+const ACTIVE_STATUSES = ['pending', 'confirmed', 'in_delivery'];
+
+function fmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
 
 export default function AdminPanel() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user, loading: authLoading, isAdminOrOwner } = useAuth();
-
   const [stats, setStats] = useState({
     usersCount: 0,
     shopsCount: 0,
@@ -31,32 +46,33 @@ export default function AdminPanel() {
   const fetchAdminData = async () => {
     try {
       setLoading(true);
-
-      // 1. Статистика: Пользователи (исправлено с profiles на users)
+      // 1. Статистика: Пользователи
       const { data: usersData, count: usersCount } = await supabase
         .from('users')
         .select('*', { count: 'exact' });
-
       // 2. Статистика: Магазины
       const { count: shopsCount } = await supabase
         .from('shops')
         .select('*', { count: 'exact', head: true });
-
-      // 3. Все заказы платформы
+      // 3. Все заказы платформы (+ дата завершения)
       const { data: ordersData, count: ordersCount, error: ordersError } = await supabase
         .from('orders')
         .select(`
-          id, total_amount, status, created_at, 
+          id, total_amount, status, created_at, completed_at,
           receiver_name, receiver_phone, delivery_city, delivery_address,
           buyer_id, shop_id,
           shops(name)
         `)
         .order('created_at', { ascending: false });
-
       if (ordersError) throw ordersError;
 
-      const activeOrdersCount = ordersData?.filter(o => ['created', 'paid', 'shipped'].includes(o.status)).length || 0;
-      const totalRevenue = ordersData?.reduce((sum, o) => sum + (o.total_amount || 0), 0) || 0;
+      const activeOrdersCount =
+        ordersData?.filter((o) => ACTIVE_STATUSES.includes(o.status)).length || 0;
+      // Оборот считаем только по завершённым сделкам
+      const totalRevenue =
+        ordersData
+          ?.filter((o) => o.status === 'completed')
+          .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0) || 0;
 
       setStats({
         usersCount: usersCount || 0,
@@ -65,7 +81,6 @@ export default function AdminPanel() {
         activeOrdersCount,
         totalRevenue
       });
-
       setOrders(ordersData || []);
       setUsersList(usersData || []);
     } catch (err) {
@@ -78,12 +93,10 @@ export default function AdminPanel() {
   if (authLoading) {
     return <div style={{ padding: '40px', textAlign: 'center' }}>{t('common.loading')}</div>;
   }
-
   if (!user) {
     navigate('/login');
     return null;
   }
-
   if (!isAdminOrOwner) {
     navigate('/');
     return null;
@@ -93,22 +106,27 @@ export default function AdminPanel() {
 
   const getStatusBadge = (status) => {
     const statusMap = {
-      'created': { text: 'Новый', bg: '#ffe5ec', color: '#e91e63' },
-      'paid': { text: 'Оплачен', bg: '#fff3cd', color: '#856404' },
-      'shipped': { text: 'Отправлен', bg: '#cce5ff', color: '#004085' },
-      'delivered': { text: 'Доставлен', bg: '#d4edda', color: '#155724' },
-      'completed': { text: 'Завершён', bg: '#d4edda', color: '#155724' },
-      'cancelled': { text: 'Отменён', bg: '#f8d7da', color: '#721c24' }
+      pending: { text: 'Ожидает', bg: '#fff3cd', color: '#856404' },
+      confirmed: { text: 'Принят', bg: '#cce5ff', color: '#004085' },
+      in_delivery: { text: 'В доставке', bg: '#e8daff', color: '#5a2d82' },
+      completed: { text: 'Завершён', bg: '#d4edda', color: '#155724' },
+      cancelled: { text: 'Отменён', bg: '#f8d7da', color: '#721c24' },
+      // легаси-значения на случай старых строк
+      created: { text: 'Ожидает', bg: '#fff3cd', color: '#856404' },
+      paid: { text: 'Принят', bg: '#cce5ff', color: '#004085' },
+      shipped: { text: 'В доставке', bg: '#e8daff', color: '#5a2d82' },
+      delivered: { text: 'Завершён', bg: '#d4edda', color: '#155724' }
     };
     const config = statusMap[status] || { text: status, bg: '#e2e3e5', color: '#383d41' };
     return (
-      <span style={{ 
-        padding: '4px 10px', 
-        borderRadius: '6px', 
-        fontSize: '0.8rem', 
+      <span style={{
+        padding: '4px 10px',
+        borderRadius: '6px',
+        fontSize: '0.8rem',
         fontWeight: 'bold',
-        backgroundColor: config.bg, 
-        color: config.color 
+        backgroundColor: config.bg,
+        color: config.color,
+        whiteSpace: 'nowrap'
       }}>
         {config.text}
       </span>
@@ -130,36 +148,35 @@ export default function AdminPanel() {
       </div>
 
       {/* Карточки аналитики и статистики */}
-      <div style={{ 
-        display: 'grid', 
-        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-        gap: '15px', 
-        marginBottom: '30px' 
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gap: '15px',
+        marginBottom: '30px'
       }}>
         <div style={{ backgroundColor: '#fff', padding: '18px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '5px solid #e91e63' }}>
           <div style={{ color: '#666', fontSize: '0.85rem', marginBottom: '5px' }}>👥 Пользователи</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 'bold', color: '#333' }}>{stats.usersCount}</div>
         </div>
-
         <div style={{ backgroundColor: '#fff', padding: '18px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '5px solid #2196f3' }}>
           <div style={{ color: '#666', fontSize: '0.85rem', marginBottom: '5px' }}>🏪 Магазины</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 'bold', color: '#333' }}>{stats.shopsCount}</div>
         </div>
-
         <div style={{ backgroundColor: '#fff', padding: '18px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '5px solid #ff9800' }}>
           <div style={{ color: '#666', fontSize: '0.85rem', marginBottom: '5px' }}>📦 Активные заказы</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 'bold', color: '#333' }}>{stats.activeOrdersCount} / {stats.ordersCount}</div>
         </div>
-
         <div style={{ backgroundColor: '#fff', padding: '18px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '5px solid #4caf50' }}>
           <div style={{ color: '#666', fontSize: '0.85rem', marginBottom: '5px' }}>💰 Оборот платформы</div>
-          <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#333' }}>{stats.totalRevenue.toLocaleString()} UZS</div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#333' }}>{stats.totalRevenue.toLocaleString('ru-RU')} UZS</div>
         </div>
+        {/* Дата завершения последнего заказа (живое обновление) */}
+        <LastCompletedOrderStat />
       </div>
 
       {/* Кнопка перехода к балансу */}
       <div style={{ marginBottom: '30px' }}>
-        <button 
+        <button
           onClick={() => navigate('/platform-balance')}
           style={{
             backgroundColor: '#e91e63',
@@ -226,30 +243,40 @@ export default function AdminPanel() {
                   <th style={{ padding: '12px' }}>Город / Адрес</th>
                   <th style={{ padding: '12px' }}>Сумма</th>
                   <th style={{ padding: '12px' }}>Статус</th>
+                  <th style={{ padding: '12px' }}>Завершён</th>
                   <th style={{ padding: '12px' }}>Чат</th>
                 </tr>
               </thead>
               <tbody>
-                {orders.map(order => (
-                  <tr key={order.id} style={{ borderBottom: '1px solid #eee' }}>
-                    <td style={{ padding: '12px', fontFamily: 'monospace', fontWeight: 'bold' }}>
-                      #{order.id.substring(0, 8)}
+                {orders.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
+                      Заказов пока нет
                     </td>
-                    <td style={{ padding: '12px' }}>{order.shops?.name || '—'}</td>
-                    <td style={{ padding: '12px' }}>
-                      <div><strong>{order.receiver_name || '—'}</strong></div>
-                      <div style={{ color: '#777', fontSize: '0.8rem' }}>{order.receiver_phone}</div>
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      <div>{order.delivery_city}</div>
-                      <div style={{ color: '#777', fontSize: '0.8rem' }}>{order.delivery_address}</div>
-                    </td>
-                    <td style={{ padding: '12px', fontWeight: 'bold', color: '#333' }}>
-                      {order.total_amount?.toLocaleString()} UZS
-                    </td>
-                    <td style={{ padding: '12px' }}>{getStatusBadge(order.status)}</td>
-                    <td style={{ padding: '12px' }}>
-                      {order.id && (
+                  </tr>
+                ) : (
+                  orders.map((order) => (
+                    <tr key={order.id} style={{ borderBottom: '1px solid #eee' }}>
+                      <td style={{ padding: '12px', fontFamily: 'monospace', fontWeight: 'bold' }}>
+                        #{order.id.substring(0, 8)}
+                      </td>
+                      <td style={{ padding: '12px' }}>{order.shops?.name || '—'}</td>
+                      <td style={{ padding: '12px' }}>
+                        <div><strong>{order.receiver_name || '—'}</strong></div>
+                        <div style={{ color: '#777', fontSize: '0.8rem' }}>{order.receiver_phone}</div>
+                      </td>
+                      <td style={{ padding: '12px' }}>
+                        <div>{order.delivery_city}</div>
+                        <div style={{ color: '#777', fontSize: '0.8rem' }}>{order.delivery_address}</div>
+                      </td>
+                      <td style={{ padding: '12px', fontWeight: 'bold', color: '#333', whiteSpace: 'nowrap' }}>
+                        {(parseFloat(order.total_amount) || 0).toLocaleString('ru-RU')} UZS
+                      </td>
+                      <td style={{ padding: '12px' }}>{getStatusBadge(order.status)}</td>
+                      <td style={{ padding: '12px', color: '#555', whiteSpace: 'nowrap' }}>
+                        {order.status === 'completed' ? fmtDateTime(order.completed_at || order.created_at) : '—'}
+                      </td>
+                      <td style={{ padding: '12px' }}>
                         <button
                           onClick={() => navigate(`/chat/${order.id}`)}
                           style={{
@@ -259,15 +286,16 @@ export default function AdminPanel() {
                             border: 'none',
                             borderRadius: '6px',
                             cursor: 'pointer',
-                            fontSize: '0.8rem'
+                            fontSize: '0.8rem',
+                            whiteSpace: 'nowrap'
                           }}
                         >
                           💬 Чат
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -286,46 +314,55 @@ export default function AdminPanel() {
                 </tr>
               </thead>
               <tbody>
-                {usersList.map(u => (
-                  <tr key={u.id} style={{ borderBottom: '1px solid #eee' }}>
-                    <td style={{ padding: '12px' }}>
-                      <div style={{ fontWeight: 'bold' }}>
-                        {`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email || 'Пользователь'}
-                      </div>
-                      <div style={{ color: '#888', fontSize: '0.8rem' }}>{u.email}</div>
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      <span style={{
-                        padding: '4px 8px',
-                        borderRadius: '4px',
-                        fontSize: '0.8rem',
-                        backgroundColor: u.role === 'admin' ? '#ffe5ec' : '#e9ecef',
-                        color: u.role === 'admin' ? '#e91e63' : '#495057'
-                      }}>
-                        {u.role || 'user'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px', color: '#666' }}>
-                      {u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      <button
-                        onClick={() => navigate(`/chat/${u.id}`)}
-                        style={{
-                          padding: '6px 12px',
-                          backgroundColor: '#2196f3',
-                          color: 'white',
-                          border: 'none',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.8rem'
-                        }}
-                      >
-                        💬 Открыть чат
-                      </button>
+                {usersList.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
+                      Пользователей пока нет
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  usersList.map((u) => (
+                    <tr key={u.id} style={{ borderBottom: '1px solid #eee' }}>
+                      <td style={{ padding: '12px' }}>
+                        <div style={{ fontWeight: 'bold' }}>
+                          {`${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email || 'Пользователь'}
+                        </div>
+                        <div style={{ color: '#888', fontSize: '0.8rem' }}>{u.email}</div>
+                      </td>
+                      <td style={{ padding: '12px' }}>
+                        <span style={{
+                          padding: '4px 8px',
+                          borderRadius: '4px',
+                          fontSize: '0.8rem',
+                          backgroundColor: u.role === 'admin' || u.role === 'owner' ? '#ffe5ec' : '#e9ecef',
+                          color: u.role === 'admin' || u.role === 'owner' ? '#e91e63' : '#495057'
+                        }}>
+                          {u.role || 'user'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '12px', color: '#666' }}>
+                        {u.created_at ? new Date(u.created_at).toLocaleDateString('ru-RU') : '—'}
+                      </td>
+                      <td style={{ padding: '12px' }}>
+                        <button
+                          onClick={() => navigate(`/chat/${u.id}`)}
+                          style={{
+                            padding: '6px 12px',
+                            backgroundColor: '#2196f3',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            fontSize: '0.8rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          💬 Открыть чат
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
