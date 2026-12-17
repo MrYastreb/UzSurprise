@@ -1,5 +1,6 @@
 // src/pages/BalancePage.jsx
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 import {
@@ -40,6 +41,7 @@ function fmtMoney(value) {
 
 export default function BalancePage({ user, currentRole, currentShopId }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [balance, setBalance] = useState(0);
   const [shopName, setShopName] = useState('');
   const [todayStats, setTodayStats] = useState({
@@ -214,7 +216,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             balanceValue = existing?.balance ?? 0;
           }
 
-          // ДОБАВЛЕНО: история бонусов (начисления и использования) за последние 100 операций
+          // История бонусов (начисления и использования) за последние 100 операций
           const { data: txRows, error: txError } = await supabase
             .from('wallet_transactions')
             .select('id, from_type, from_id, to_type, to_id, amount, description, order_id, created_at')
@@ -299,9 +301,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       }
     };
   }, [currentUserId, currentRole, currentShopId, fetchBalance, fetchTodaySellerStats]);
-
-  // УДАЛЕНО: handleTopUpSubmit и модалка пополнения (бонусная модель, ЗРУ-578:
-  // пополнение/вывод/переводы недоступны покупателю)
 
   if (loading && !hasLoadedOnceRef.current) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('balancePage.loading')}</div>;
@@ -421,7 +420,29 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           </div>
         )}
 
-        {/* ИЗМЕНЕНО: вместо кнопки пополнения — подсказка о назначении бонусов */}
+        {/* Вход в кабинет «Финансы и комиссия» (только продавец) */}
+        {isSeller && (
+          <button
+            type="button"
+            onClick={() => navigate('/seller-finance')}
+            style={{
+              marginTop: '12px',
+              width: '100%',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: '#2196f3',
+              color: '#fff',
+              fontWeight: 600,
+              fontSize: '0.95rem',
+              cursor: 'pointer'
+            }}
+          >
+            💳 {t('balancePage.financeCabinet', 'Финансы и комиссия')}
+          </button>
+        )}
+
+        {/* Подсказка о назначении бонусов (только покупатель) */}
         {!isSeller && (
           <div style={{ fontSize: '0.85rem', color: '#777' }}>
             {t('balancePage.bonusHint', 'Баллами можно оплатить заказ при оформлении')}
@@ -429,7 +450,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         )}
       </div>
 
-      {/* ДОБАВЛЕНО: сводка, правовая памятка и история бонусов (только покупатель) */}
+      {/* Сводка, правовая памятка и история бонусов (только покупатель) */}
       {!isSeller && (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
