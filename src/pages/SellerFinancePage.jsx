@@ -135,6 +135,7 @@ export default function SellerFinancePage() {
   const [showBindModal, setShowBindModal] = useState(false);
   const [bindStep, setBindStep] = useState('card'); // 'card' | 'otp'
   const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [bindSession, setBindSession] = useState(null);
   const [bindProcessing, setBindProcessing] = useState(false);
@@ -263,6 +264,7 @@ export default function SellerFinancePage() {
   const openBindModal = () => {
     setBindStep('card');
     setCardNumber('');
+    setCardExpiry('');
     setOtpCode('');
     setBindSession(null);
     setBindMessage(null);
@@ -272,8 +274,8 @@ export default function SellerFinancePage() {
   const handleBindInit = async (e) => {
     e.preventDefault();
     const digits = cardNumber.replace(/\D/g, '');
-    if (digits.length < 16) {
-      setBindMessage({ type: 'error', text: 'Введите номер карты полностью (16 цифр)' });
+    if (digits.length !== 16 || !cardExpiry.trim()) {
+      setBindMessage({ type: 'error', text: 'Введите 16 цифр карты и срок действия (MM/YY)' });
       return;
     }
     setBindProcessing(true);
@@ -286,13 +288,17 @@ export default function SellerFinancePage() {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ shop_id: activeShopId, card_number: digits })
+        body: JSON.stringify({
+          shop_id: activeShopId,
+          card_number: digits,
+          expiry: cardExpiry.trim()
+        })
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.status === 0) {
+      if (!res.ok || json?.status === 0 || json?.ok === false) {
         throw new Error(json?.message || json?.error || `HTTP ${res.status}`);
       }
-      setBindSession(json?.session_id || json?.id || null);
+      setBindSession(json?.transaction_id || json?.session_id || null);
       setBindStep('otp');
       setBindMessage({ type: 'success', text: json?.message || 'SMS-код отправлен на телефон банка' });
     } catch (err) {
@@ -308,6 +314,10 @@ export default function SellerFinancePage() {
       setBindMessage({ type: 'error', text: 'Введите код из SMS' });
       return;
     }
+    if (!bindSession) {
+      setBindMessage({ type: 'error', text: 'Сначала получите SMS: транзакция привязки не создана' });
+      return;
+    }
     setBindProcessing(true);
     setBindMessage(null);
     try {
@@ -320,16 +330,20 @@ export default function SellerFinancePage() {
         },
         body: JSON.stringify({
           shop_id: activeShopId,
-          code: otpCode.trim(),
-          ...(bindSession ? { session_id: bindSession } : {})
+          transaction_id: bindSession,
+          otp: otpCode.trim(),
+          expiry: cardExpiry.trim()
         })
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.status === 0) {
+      if (!res.ok || json?.status === 0 || json?.ok === false) {
         throw new Error(json?.message || json?.error || `HTTP ${res.status}`);
       }
       setShowBindModal(false);
-      setStatusMessage({ type: 'success', text: 'Карта привязана: токен сохранён на сервере, видна только маска' });
+      setStatusMessage({
+        type: 'success',
+        text: `Карта привязана: маска ${json?.card_mask || 'сохранена'}; токен хранится только на сервере`
+      });
       await load();
     } catch (err) {
       setBindMessage({ type: 'error', text: err?.message || 'Ошибка подтверждения привязки' });
@@ -645,7 +659,17 @@ export default function SellerFinancePage() {
                   value={cardNumber}
                   onChange={(e) => setCardNumber(e.target.value)}
                   placeholder="0000 00** **** 0000"
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '1rem', boxSizing: 'border-box' }}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '1rem', boxSizing: 'border-box', marginBottom: '12px' }}
+                  required
+                />
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>Срок действия (MM/YY)</label>
+                <input
+                  type="text"
+                  value={cardExpiry}
+                  onChange={(e) => setCardExpiry(e.target.value)}
+                  placeholder="12/28"
+                  maxLength={5}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '1rem', boxSizing: 'border-box', marginBottom: '8px' }}
                   required
                 />
                 <div style={{ fontSize: '0.75rem', color: '#999', margin: '8px 0 16px' }}>
