@@ -261,7 +261,20 @@
     "createShopBtn": "+ Create Shop",
     "title": "Balance",
     "shopBalance": "Shop Balance:",
-    "userBalance": "Your Balance:"
+    "userBalance": "Your Balance:",
+    "bonusBalance": "Available bonuses",
+    "bonusHint": "Bonuses can be used to pay for orders at checkout",
+    "bonusEarned": "➕ Earned all time",
+    "bonusSpent": "➖ Used all time",
+    "bonusLegal": "Bonus points are not electronic money: they cannot be topped up, withdrawn or transferred to another person. Points are credited by the platform and can only be used to pay for orders within the service.",
+    "bonusHistory": "Accrual and usage history",
+    "bonusHistoryEmpty": "No bonus operations yet",
+    "colType": "Type",
+    "colDescription": "Description",
+    "colAmount": "Amount",
+    "colDate": "Date (Tashkent)",
+    "txIn": "Accrual",
+    "txOut": "Usage"
   },
   "platformBalancePage": {
     "title": "💰 Platform Balance",

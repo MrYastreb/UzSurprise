@@ -261,7 +261,20 @@
     "createShopBtn": "+ Dökon yaratiş",
     "title": "Balans",
     "shopBalance": "Dökon balansi:",
-    "userBalance": "Sizning balansingiz:"
+    "userBalance": "Sizning balansingiz:",
+    "bonusBalance": "Mavjud bonuslar",
+    "bonusHint": "Bonuslar bilan buyurtmani rasmiylaştiriş paytida tölaş mumkin",
+    "bonusEarned": "➕ Barça davr uçun qöşilgan",
+    "bonusSpent": "➖ Barça davr uçun işlatilgan",
+    "bonusLegal": "Bonus ballar elektron pul hisoblanmaydi: ularni töldiriş, yeçib oliş yoki boşqa şahsga ötkaziş mumkin emas. Ballar platforma tomonidan qöşiladi va faqat servis içida buyurtmalarni tölaş uçun işlatiladi.",
+    "bonusHistory": "Qöşiş va işlatiş tarixi",
+    "bonusHistoryEmpty": "Bonuslar böyiça operatsiyalar hali yöq",
+    "colType": "Turi",
+    "colDescription": "Tavsifi",
+    "colAmount": "Summasi",
+    "colDate": "Sanasi (Toşkent)",
+    "txIn": "Qöşiliş",
+    "txOut": "Ishlatiş"
   },
   "platformBalancePage": {
     "title": "💰 Platforma balansi",

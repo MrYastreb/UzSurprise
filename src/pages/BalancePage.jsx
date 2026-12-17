@@ -7,6 +7,8 @@ import {
   subscribeToShopBalance
 } from '../utils/balance';
 
+const TZ = 'Asia/Tashkent';
+
 function getTodayRange() {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -16,6 +18,24 @@ function getTodayRange() {
     endIso: end.toISOString(),
     dateLabel: now.toLocaleDateString('ru-RU')
   };
+}
+
+function fmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ru-RU', {
+    timeZone: TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function fmtMoney(value) {
+  return (Number(value) || 0).toLocaleString('ru-RU');
 }
 
 export default function BalancePage({ user, currentRole, currentShopId }) {
@@ -30,13 +50,9 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [errorType, setErrorType] = useState(null); // 'no_shop' | 'fetch'
-
-  // Состояния для модального окна пополнения (Покупатель)
-  const [showTopUpModal, setShowTopUpModal] = useState(false);
-  const [topUpAmount, setTopUpAmount] = useState('50000');
-  const [selectedProvider, setSelectedProvider] = useState('payme'); // 'payme' | 'click' | 'paynet'
-  const [isProcessing, setIsProcessing] = useState(false);
-
+  // История бонусов покупателя (Этап F: бонусная модель)
+  const [bonusTxs, setBonusTxs] = useState([]);
+  const [bonusTotals, setBonusTotals] = useState({ earned: 0, spent: 0 });
   const currentUserId = user?.id || null;
   const hasLoadedOnceRef = useRef(false);
 
@@ -68,41 +84,34 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       )
       .eq('shop_id', shopId)
       .gte('created_at', lookbackIso);
-
     if (ordersError) {
       throw ordersError;
     }
-
     const startMs = startOfToday.getTime();
     const endMs = endOfToday.getTime();
-
     const todayOrders = (Array.isArray(ordersData) ? ordersData : []).filter((o) => {
       const isCompleted = o.status === 'completed' || o.order_status === 'completed';
       if (!isCompleted) return false;
-
       const effectiveDate = o.completed_at || o.created_at;
       const effectiveMs = effectiveDate ? new Date(effectiveDate).getTime() : NaN;
       return !Number.isNaN(effectiveMs) && effectiveMs >= startMs && effectiveMs <= endMs;
     });
-
     // Полная сумма (100%) проданных товаров за сегодня поступает в магазин
     const todaySales = todayOrders.reduce(
       (sum, o) => sum + (parseFloat(o.total_amount) || 0),
       0
     );
 
-    // 3. Проверяем статусы счетов в shop_commission_invoices: если 5% уже отчислены (invoice.status === 'paid'), долг = 0
+    // 3. Статусы счетов: если 5% уже отчислены (invoice.status === 'paid'), долг = 0
     const invoiceIds = [
       ...new Set(todayOrders.map((o) => o.commission_invoice_id).filter(Boolean))
     ];
-
     let paidInvoiceIds = new Set();
     if (invoiceIds.length > 0) {
       const { data: invoicesData, error: invError } = await supabase
         .from('shop_commission_invoices')
         .select('id, status')
         .in('id', invoiceIds);
-
       if (!invError && Array.isArray(invoicesData)) {
         paidInvoiceIds = new Set(
           invoicesData
@@ -111,11 +120,9 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         );
       }
     }
-
     const unpaidOrdersSales = todayOrders
       .filter((o) => !(o.commission_invoice_id && paidInvoiceIds.has(o.commission_invoice_id)))
       .reduce((sum, o) => sum + (parseFloat(o.total_amount) || 0), 0);
-
     const todayDebt =
       unpaidOrdersSales > 0 ? Math.round(unpaidOrdersSales * 0.05 * 100) / 100 : 0;
 
@@ -134,13 +141,14 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           setBalance(0);
           setShopName('');
           setTodayStats({ sales: 0, debt: 0, dateLabel: getTodayRange().dateLabel });
+          setBonusTxs([]);
+          setBonusTotals({ earned: 0, spent: 0 });
           setError(null);
           setErrorType(null);
           setLoading(false);
         }
         return;
       }
-
       if (currentRole === 'seller' && !currentShopId) {
         if (!isCancelled()) {
           setError(t('balancePage.noShopError'));
@@ -149,13 +157,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         }
         return;
       }
-
       if (showSpinner) {
         setLoading(true);
       }
       setError(null);
       setErrorType(null);
-
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
@@ -163,16 +169,13 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           setErrorType('fetch');
         }
       }, 8000);
-
       try {
         let balanceValue = 0;
-
         if (currentRole === 'seller' && currentShopId) {
           const rows = await supabaseRestGet(
             `/shop_wallets?select=balance&shop_id=eq.${encodeURIComponent(currentShopId)}&limit=1`
           );
           if (isCancelled()) return;
-
           const existing = Array.isArray(rows) ? rows[0] : null;
           if (!existing) {
             const { data: newWallet } = await supabase
@@ -185,7 +188,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           } else {
             balanceValue = existing?.balance ?? 0;
           }
-
           const stats = await fetchTodaySellerStats(currentShopId);
           if (isCancelled()) return;
           setShopName(stats.shopName);
@@ -199,7 +201,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             `/user_wallets?select=balance&user_id=eq.${encodeURIComponent(currentUserId)}&limit=1`
           );
           if (isCancelled()) return;
-
           const existing = Array.isArray(rows) ? rows[0] : null;
           if (!existing) {
             const { data: newWallet } = await supabase
@@ -212,8 +213,34 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           } else {
             balanceValue = existing?.balance ?? 0;
           }
-        }
 
+          // ДОБАВЛЕНО: история бонусов (начисления и использования) за последние 100 операций
+          const { data: txRows, error: txError } = await supabase
+            .from('wallet_transactions')
+            .select('id, from_type, from_id, to_type, to_id, amount, description, order_id, created_at')
+            .or(
+              `and(to_type.eq.user,to_id.eq.${currentUserId}),and(from_type.eq.user,from_id.eq.${currentUserId})`
+            )
+            .order('created_at', { ascending: false })
+            .limit(100);
+          if (isCancelled()) return;
+          if (txError) {
+            console.warn('Не удалось загрузить историю бонусов:', txError);
+          }
+          const list = Array.isArray(txRows) ? txRows : [];
+          let earned = 0;
+          let spent = 0;
+          for (const tx of list) {
+            const amount = parseFloat(tx.amount) || 0;
+            if (tx.to_type === 'user' && tx.to_id === currentUserId) earned += amount;
+            if (tx.from_type === 'user' && tx.from_id === currentUserId) spent += amount;
+          }
+          setBonusTxs(list);
+          setBonusTotals({
+            earned: Math.round(earned * 100) / 100,
+            spent: Math.round(spent * 100) / 100
+          });
+        }
         setBalance(balanceValue);
         setError(null);
         setErrorType(null);
@@ -235,12 +262,10 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
 
   useEffect(() => {
     let cancelled = false;
-
     fetchBalance({
       showSpinner: !hasLoadedOnceRef.current,
       isCancelled: () => cancelled
     });
-
     let subscription;
     if (currentRole === 'seller' && currentShopId) {
       subscription = subscribeToShopBalance(currentShopId, (newBalance) => {
@@ -267,7 +292,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         }
       });
     }
-
     return () => {
       cancelled = true;
       if (subscription) {
@@ -276,79 +300,12 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     };
   }, [currentUserId, currentRole, currentShopId, fetchBalance, fetchTodaySellerStats]);
 
-  // Обработчик пополнения баланса
-  const handleTopUpSubmit = async (e) => {
-    e.preventDefault();
-    const amountNum = parseFloat(topUpAmount);
-
-    if (!amountNum || amountNum < 1000) {
-      alert('Минимальная сумма пополнения — 1 000 UZS');
-      return;
-    }
-
-    if (!currentUserId) {
-      alert('Необходимо войти в аккаунт');
-      return;
-    }
-
-    setIsProcessing(true);
-
-    try {
-      // 1. Создаем транзакцию с учетом реальных колонок таблицы wallet_transactions
-      const { data: transaction, error: txError } = await supabase
-        .from('wallet_transactions')
-        .insert([{
-          from_type: 'external',
-          from_id: null,
-          to_type: 'user',
-          to_id: currentUserId,
-          amount: amountNum,
-          type: 'buyer_top_up',
-          status: 'pending',
-          description: `Пополнение баланса через ${selectedProvider.toUpperCase()}`
-        }])
-        .select()
-        .single();
-
-      if (txError) {
-        console.error('Supabase transaction error:', txError);
-        throw txError;
-      }
-
-      // 2. Формируем ссылку на платежный шлюз
-      let checkoutUrl = '';
-      const merchantId = 'YOUR_MERCHANT_ID';
-
-      if (selectedProvider === 'payme') {
-        const paymeAmount = amountNum * 100; // в тийинах
-        const params = `m=${merchantId};ac.tx_id=${transaction.id};a=${paymeAmount}`;
-        const base64Params = btoa(params);
-        checkoutUrl = `https://checkout.paycom.uz/${base64Params}`;
-      } else if (selectedProvider === 'click') {
-        checkoutUrl = `https://my.click.uz/services/pay?service_id=YOUR_SERVICE_ID&merchant_id=${merchantId}&amount=${amountNum}&transaction_param=${transaction.id}`;
-      } else if (selectedProvider === 'paynet') {
-        alert(`Оплата через Paynet успешно инициирована. ID транзакции: ${transaction.id}`);
-        setIsProcessing(false);
-        setShowTopUpModal(false);
-        return;
-      }
-
-      // 3. Перенаправление на шлюз оплаты
-      if (checkoutUrl) {
-        window.location.href = checkoutUrl;
-      }
-    } catch (err) {
-      console.error('❌ Ошибка инициации пополнения:', err);
-      alert('Произошла ошибка при создании платежа. Проверьте консоль.');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
+  // УДАЛЕНО: handleTopUpSubmit и модалка пополнения (бонусная модель, ЗРУ-578:
+  // пополнение/вывод/переводы недоступны покупателю)
 
   if (loading && !hasLoadedOnceRef.current) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('balancePage.loading')}</div>;
   }
-
   if (error) {
     return (
       <div style={{ padding: '20px', maxWidth: '600px', margin: '0 auto', textAlign: 'center' }}>
@@ -400,7 +357,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   }
 
   const isSeller = currentRole === 'seller' && currentShopId;
-
   return (
     <div style={{ padding: '20px', maxWidth: '600px', margin: '0 auto' }}>
       <h2 style={{ marginBottom: '15px' }}>{t('balancePage.title')}</h2>
@@ -426,12 +382,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             🏪 {shopName}
           </div>
         )}
-
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isSeller ? '18px' : '15px' }}>
           <span style={{ fontSize: '1.1rem', color: '#495057', fontWeight: '500' }}>
-            {isSeller ? t('balancePage.shopBalance') : t('balancePage.userBalance')}
+            {isSeller ? t('balancePage.shopBalance') : t('balancePage.bonusBalance', 'Доступно бонусов')}
           </span>
-          <strong style={{ fontSize: '1.8rem', color: '#e91e63', fontWeight: '700' }}>
+          <strong style={{ fontSize: '1.8rem', color: isSeller ? '#e91e63' : '#2e7d32', fontWeight: '700' }}>
             {balance.toLocaleString('ru-RU')} UZS
           </strong>
         </div>
@@ -447,7 +402,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             <div style={{ fontSize: '0.9rem', fontWeight: '600', color: '#495057', marginBottom: '10px' }}>
               За сегодня ({todayStats.dateLabel}, 00:00 – 24:00)
             </div>
-
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <span style={{ fontSize: '0.95rem', color: '#333' }}>
                 Поступило за сегодня (проданные товары):
@@ -456,7 +410,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 {todayStats.sales.toLocaleString('ru-RU')} UZS
               </strong>
             </div>
-
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '0.95rem', color: '#333' }}>
                 Долг платформе (5%):
@@ -468,172 +421,117 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           </div>
         )}
 
-        {/* Кнопка пополнения для покупателя */}
+        {/* ИЗМЕНЕНО: вместо кнопки пополнения — подсказка о назначении бонусов */}
         {!isSeller && (
-          <button
-            onClick={() => setShowTopUpModal(true)}
-            style={{
-              width: '100%',
-              padding: '12px',
-              backgroundColor: '#e91e63',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '10px',
-              fontSize: '1rem',
-              fontWeight: '600',
-              cursor: 'pointer',
-              boxShadow: '0 2px 6px rgba(233, 30, 99, 0.3)'
-            }}
-          >
-            💳 Пополнить кошелёк
-          </button>
+          <div style={{ fontSize: '0.85rem', color: '#777' }}>
+            {t('balancePage.bonusHint', 'Баллами можно оплатить заказ при оформлении')}
+          </div>
         )}
       </div>
 
-      {/* Модальное окно пополнения (в стиле OLX) */}
-      {showTopUpModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '15px'
-        }}>
-          <div style={{
-            backgroundColor: '#fff',
-            borderRadius: '16px',
-            padding: '24px',
-            maxWidth: '450px',
-            width: '100%',
-            boxShadow: '0 10px 25px rgba(0,0,0,0.2)'
-          }}>
-            <h3 style={{ marginTop: 0, marginBottom: '15px', color: '#333' }}>Пополнение счёта</h3>
-
-            <form onSubmit={handleTopUpSubmit}>
-              <div style={{ marginBottom: '15px' }}>
-                <label style={{ display: 'block', marginBottom: '6px', fontWeight: '500', color: '#333' }}>
-                  Сумма пополнения (UZS):
-                </label>
-                <input
-                  type="number"
-                  value={topUpAmount}
-                  onChange={(e) => setTopUpAmount(e.target.value)}
-                  min="1000"
-                  step="1000"
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #ccc',
-                    fontSize: '1.1rem',
-                    backgroundColor: '#fff',
-                    color: '#333'
-                  }}
-                  required
-                />
+      {/* ДОБАВЛЕНО: сводка, правовая памятка и история бонусов (только покупатель) */}
+      {!isSeller && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+            <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #4caf50' }}>
+              <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>
+                {t('balancePage.bonusEarned', '➕ Начислено за всё время')}
               </div>
-
-              {/* Быстрые кнопки выбора суммы */}
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
-                {['20000', '50000', '100000', '200000'].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setTopUpAmount(amt)}
-                    style={{
-                      flex: 1,
-                      padding: '8px 4px',
-                      borderRadius: '6px',
-                      border: topUpAmount === amt ? '2px solid #e91e63' : '1px solid #ccc',
-                      backgroundColor: topUpAmount === amt ? '#fff0f5' : '#f8f9fa',
-                      color: '#333',
-                      fontSize: '0.85rem',
-                      fontWeight: '600',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {parseInt(amt).toLocaleString()}
-                  </button>
-                ))}
+              <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#2e7d32' }}>
+                {fmtMoney(bonusTotals.earned)} UZS
               </div>
-
-              <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500', color: '#333' }}>
-                Выберите способ оплаты:
-              </label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-                {[
-                  { id: 'payme', name: 'Payme', icon: '🔹' },
-                  { id: 'click', name: 'ClickUZ', icon: '🔷' },
-                  { id: 'paynet', name: 'PAYNET', icon: '🟢' }
-                ].map((provider) => (
-                  <label
-                    key={provider.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      padding: '12px',
-                      borderRadius: '10px',
-                      border: selectedProvider === provider.id ? '2px solid #e91e63' : '1px solid #ddd',
-                      backgroundColor: selectedProvider === provider.id ? '#fff9fa' : '#fff',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentProvider"
-                      value={provider.id}
-                      checked={selectedProvider === provider.id}
-                      onChange={() => setSelectedProvider(provider.id)}
-                      style={{ marginRight: '10px' }}
-                    />
-                    <span style={{ fontSize: '1.2rem', marginRight: '8px' }}>{provider.icon}</span>
-                    <strong style={{ fontSize: '1rem', color: '#333' }}>{provider.name}</strong>
-                  </label>
-                ))}
+            </div>
+            <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #e91e63' }}>
+              <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>
+                {t('balancePage.bonusSpent', '➖ Использовано за всё время')}
               </div>
-
-              {/* Кнопки действий */}
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowTopUpModal(false)}
-                  disabled={isProcessing}
-                  style={{
-                    flex: 1,
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: '1px solid #ccc',
-                    backgroundColor: '#f1f3f5',
-                    color: '#333',
-                    fontWeight: '600',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Отмена
-                </button>
-                <button
-                  type="submit"
-                  disabled={isProcessing}
-                  style={{
-                    flex: 1,
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    backgroundColor: '#e91e63',
-                    color: '#fff',
-                    fontWeight: 'bold',
-                    cursor: 'pointer'
-                  }}
-                >
-                  {isProcessing ? 'Переход...' : 'Оплатить'}
-                </button>
+              <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: '#d63384' }}>
+                {fmtMoney(bonusTotals.spent)} UZS
               </div>
-            </form>
+            </div>
           </div>
-        </div>
+
+          <div style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            backgroundColor: '#fff8e1',
+            border: '1px solid #ffe082',
+            color: '#7a5c00',
+            fontSize: '0.85rem',
+            marginBottom: '16px'
+          }}>
+            ⚖️ {t(
+              'balancePage.bonusLegal',
+              'Бонусные баллы не являются электронными деньгами: их нельзя пополнить, вывести или перевести другому лицу. Баллы начисляются платформой и используются только для оплаты заказов внутри сервиса.'
+            )}
+          </div>
+
+          <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
+            <div style={{ padding: '14px 16px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: '#333' }}>
+                {t('balancePage.bonusHistory', 'История начислений и использования')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => fetchBalance({ showSpinner: true })}
+                style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', whiteSpace: 'nowrap' }}
+              >
+                🔄 {t('shopsPage.retry', 'Обновить')}
+              </button>
+            </div>
+            {bonusTxs.length === 0 ? (
+              <div style={{ padding: '22px', textAlign: 'center', color: '#777', fontSize: '0.9rem' }}>
+                {t('balancePage.bonusHistoryEmpty', 'Операций с бонусами пока нет')}
+              </div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#fafafa', borderBottom: '1px solid #e0e0e0' }}>
+                      <th style={{ padding: '10px 14px' }}>{t('balancePage.colType', 'Тип')}</th>
+                      <th style={{ padding: '10px 14px' }}>{t('balancePage.colDescription', 'Описание')}</th>
+                      <th style={{ padding: '10px 14px' }}>{t('balancePage.colAmount', 'Сумма')}</th>
+                      <th style={{ padding: '10px 14px' }}>{t('balancePage.colDate', 'Дата (Ташкент)')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bonusTxs.map((tx) => {
+                      const isIn = tx.to_type === 'user' && tx.to_id === currentUserId;
+                      const amount = parseFloat(tx.amount) || 0;
+                      return (
+                        <tr key={tx.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                          <td style={{ padding: '10px 14px' }}>
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              backgroundColor: isIn ? '#e8f5e9' : '#fdecea',
+                              color: isIn ? '#2e7d32' : '#b71c1c'
+                            }}>
+                              {isIn ? t('balancePage.txIn', 'Начисление') : t('balancePage.txOut', 'Использование')}
+                            </span>
+                          </td>
+                          <td style={{ padding: '10px 14px', color: '#444' }}>
+                            {tx.description || (isIn ? t('balancePage.txIn', 'Начисление') : t('balancePage.txOut', 'Использование'))}
+                          </td>
+                          <td style={{ padding: '10px 14px', fontWeight: 700, color: isIn ? '#2e7d32' : '#d63384', whiteSpace: 'nowrap' }}>
+                            {isIn ? '+' : '−'}{fmtMoney(amount)} UZS
+                          </td>
+                          <td style={{ padding: '10px 14px', color: '#666', whiteSpace: 'nowrap' }}>
+                            {fmtDateTime(tx.created_at)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
