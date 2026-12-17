@@ -1,7 +1,7 @@
 // src/pages/PlatformBalancePage.jsx
 // Финансовая модель: баланс = полученная комиссия; долг = невыставленное + неоплаченные счета;
 // оплаты только через create_commission_invoice / pay_commission_invoice (серверные функции).
-// Магазины отсортированы по последним изменениям (сверху — самые свежие); добавлена дата последней оплаты.
+// Все даты/время и дневное окно — по Ташкенту (Asia/Tashkent, UTC+5), как у ночного крона.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +11,8 @@ import { supabase } from '../utils/supabaseClient';
 const SETTLEMENT_TIMEOUT_MS = 15000;
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const TZ = 'Asia/Tashkent';
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 
 const LIVE_INVOICE_STATUSES = ['pending', 'unpaid', 'processing', 'partially_paid', 'overdue'];
 
@@ -34,17 +36,23 @@ function withTimeout(promise, ms, timeoutMessage = 'Превышено врем�
   ]);
 }
 
+// Дневное окно строго по Ташкенту (совпадает с getTashkentDayBounds в settle-cron)
 function getTodayBounds() {
   const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-  const lookback = new Date(start.getTime() - 2 * 24 * 60 * 60 * 1000);
-  return {
-    startMs: start.getTime(),
-    endMs: end.getTime(),
-    lookbackIso: lookback.toISOString(),
-    dateLabel: now.toLocaleDateString('ru-RU')
-  };
+  const t = new Date(now.getTime() + TASHKENT_OFFSET_MS);
+  const year = t.getUTCFullYear();
+  const month = t.getUTCMonth();
+  const day = t.getUTCDate();
+  const startMs = Date.UTC(year, month, day, 0, 0, 0, 0) - TASHKENT_OFFSET_MS;
+  const endMs = Date.UTC(year, month, day, 23, 59, 59, 999) - TASHKENT_OFFSET_MS;
+  const lookbackIso = new Date(startMs - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const dateLabel = new Date(startMs).toLocaleDateString('ru-RU', {
+    timeZone: TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+  return { startMs, endMs, lookbackIso, dateLabel };
 }
 
 function isWithinRange(dateStr, startMs, endMs) {
@@ -64,6 +72,7 @@ function fmtDateTime(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('ru-RU', {
+    timeZone: TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -206,7 +215,6 @@ export default function PlatformBalancePage() {
       if (uninvoicedError) console.warn('Не удалось загрузить невыставленные заказы:', uninvoicedError);
       const uninvoicedOrders = Array.isArray(uninvoicedData) ? uninvoicedData : [];
 
-      // Все completed-заказы за всё время: для сортировки по последним изменениям
       const { data: completedAllData, error: completedAllError } = await supabase
         .from('orders')
         .select('shop_id, completed_at, created_at')
@@ -307,7 +315,6 @@ export default function PlatformBalancePage() {
         };
       });
 
-      // Сортировка: сверху магазины с самыми свежими изменениями
       rows.sort((a, b) => (b.lastActivityMs - a.lastActivityMs) || a.shopName.localeCompare(b.shopName, 'ru'));
 
       const totalUninvoiced = Math.round(Array.from(uninvoicedByShop.values()).reduce((s, v) => s + v, 0) * 100) / 100;
@@ -442,7 +449,7 @@ export default function PlatformBalancePage() {
           <div>
             <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Магазины за сегодня ({dateLabel}, 00:00 – 24:00)</h2>
             <div style={{ fontSize: '0.8rem', color: '#888', marginTop: '4px' }}>
-              Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа)
+              Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа) · время по Ташкенту (UTC+5)
             </div>
           </div>
           <button

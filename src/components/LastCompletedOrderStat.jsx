@@ -1,14 +1,17 @@
 // src/components/LastCompletedOrderStat.jsx
-// Карточка главного экрана админа: дата/время завершения последнего заказа.
+// Карточка главного экрана админа: дата/время завершения последнего заказа (по Ташкенту).
 // Живое обновление через realtime по таблице orders.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../utils/supabaseClient';
+
+const TZ = 'Asia/Tashkent';
 
 function fmtDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('ru-RU', {
+    timeZone: TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -120,7 +123,7 @@ export default function LastCompletedOrderStat() {
 
   return (
     <div style={cardStyle}>
-      <div style={{ color: '#666', fontSize: '0.85rem' }}>🕒 Последний завершённый заказ</div>
+      <div style={{ color: '#666', fontSize: '0.85rem' }}>🕒 Последний завершённый заказ · Ташкент</div>
       <div style={{ fontSize: '1.3rem', fontWeight: 'bold', color: '#2e7d32', whiteSpace: 'nowrap' }}>
         {fmtDateTime(when)}
       </div>

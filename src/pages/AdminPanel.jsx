@@ -7,18 +7,27 @@ import { supabase } from '../utils/supabaseClient';
 import LastCompletedOrderStat from '../components/LastCompletedOrderStat';
 
 const ACTIVE_STATUSES = ['pending', 'confirmed', 'in_delivery'];
+const TZ = 'Asia/Tashkent';
 
 function fmtDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('ru-RU', {
+    timeZone: TZ,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit'
   });
+}
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('ru-RU', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 export default function AdminPanel() {
@@ -46,15 +55,12 @@ export default function AdminPanel() {
   const fetchAdminData = async () => {
     try {
       setLoading(true);
-      // 1. Статистика: Пользователи
       const { data: usersData, count: usersCount } = await supabase
         .from('users')
         .select('*', { count: 'exact' });
-      // 2. Статистика: Магазины
       const { count: shopsCount } = await supabase
         .from('shops')
         .select('*', { count: 'exact', head: true });
-      // 3. Все заказы платформы (+ дата завершения)
       const { data: ordersData, count: ordersCount, error: ordersError } = await supabase
         .from('orders')
         .select(`
@@ -68,7 +74,6 @@ export default function AdminPanel() {
 
       const activeOrdersCount =
         ordersData?.filter((o) => ACTIVE_STATUSES.includes(o.status)).length || 0;
-      // Оборот считаем только по завершённым сделкам
       const totalRevenue =
         ordersData
           ?.filter((o) => o.status === 'completed')
@@ -111,7 +116,6 @@ export default function AdminPanel() {
       in_delivery: { text: 'В доставке', bg: '#e8daff', color: '#5a2d82' },
       completed: { text: 'Завершён', bg: '#d4edda', color: '#155724' },
       cancelled: { text: 'Отменён', bg: '#f8d7da', color: '#721c24' },
-      // легаси-значения на случай старых строк
       created: { text: 'Ожидает', bg: '#fff3cd', color: '#856404' },
       paid: { text: 'Принят', bg: '#cce5ff', color: '#004085' },
       shipped: { text: 'В доставке', bg: '#e8daff', color: '#5a2d82' },
@@ -143,11 +147,10 @@ export default function AdminPanel() {
           {t('adminPanel.welcome', { role: roleText })}
         </p>
         <p style={{ color: '#888', fontSize: '0.9rem', margin: 0 }}>
-          {t('adminPanel.description')}
+          {t('adminPanel.description')} · все даты и время по Ташкенту (UTC+5)
         </p>
       </div>
 
-      {/* Карточки аналитики и статистики */}
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
@@ -170,11 +173,9 @@ export default function AdminPanel() {
           <div style={{ color: '#666', fontSize: '0.85rem', marginBottom: '5px' }}>💰 Оборот платформы</div>
           <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: '#333' }}>{stats.totalRevenue.toLocaleString('ru-RU')} UZS</div>
         </div>
-        {/* Дата завершения последнего заказа (живое обновление) */}
         <LastCompletedOrderStat />
       </div>
 
-      {/* Кнопка перехода к балансу */}
       <div style={{ marginBottom: '30px' }}>
         <button
           onClick={() => navigate('/platform-balance')}
@@ -194,7 +195,6 @@ export default function AdminPanel() {
         </button>
       </div>
 
-      {/* Навигационные вкладки */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '2px solid #eee', paddingBottom: '10px' }}>
         <button
           onClick={() => setActiveTab('orders')}
@@ -231,7 +231,6 @@ export default function AdminPanel() {
       {loading ? (
         <div style={{ textAlign: 'center', padding: '40px' }}>Загрузка данных платформы...</div>
       ) : activeTab === 'orders' ? (
-        /* Таблица заказов */
         <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
@@ -243,7 +242,7 @@ export default function AdminPanel() {
                   <th style={{ padding: '12px' }}>Город / Адрес</th>
                   <th style={{ padding: '12px' }}>Сумма</th>
                   <th style={{ padding: '12px' }}>Статус</th>
-                  <th style={{ padding: '12px' }}>Завершён</th>
+                  <th style={{ padding: '12px' }}>Завершён (Ташкент)</th>
                   <th style={{ padding: '12px' }}>Чат</th>
                 </tr>
               </thead>
@@ -301,7 +300,6 @@ export default function AdminPanel() {
           </div>
         </div>
       ) : (
-        /* Таблица пользователей */
         <div style={{ backgroundColor: '#fff', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
@@ -341,7 +339,7 @@ export default function AdminPanel() {
                         </span>
                       </td>
                       <td style={{ padding: '12px', color: '#666' }}>
-                        {u.created_at ? new Date(u.created_at).toLocaleDateString('ru-RU') : '—'}
+                        {fmtDate(u.created_at)}
                       </td>
                       <td style={{ padding: '12px' }}>
                         <button
