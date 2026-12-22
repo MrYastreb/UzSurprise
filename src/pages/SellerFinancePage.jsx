@@ -658,7 +658,7 @@ export default function SellerFinancePage() {
                   inputMode="numeric"
                   value={cardNumber}
                   onChange={(e) => setCardNumber(e.target.value)}
-                  placeholder="0000 00** **** 0000"
+                  placeholder="0000 0000 0000 0000"
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '1rem', boxSizing: 'border-box', marginBottom: '12px' }}
                   required
                 />
