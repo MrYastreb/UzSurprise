@@ -79,10 +79,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     }
 
     // 2. Завершённые заказы магазина за сегодня (00:00 - 24:00) по completed_at (с fallback на created_at)
+    // ИЗМЕНЕНО: легаси-колонка order_status больше не читается (гигиена Этапа 5)
     const { data: ordersData, error: ordersError } = await supabase
       .from('orders')
       .select(
-        'id, total_amount, status, order_status, created_at, completed_at, commission_invoice_id, commission_amount, platform_fee_amount, fee_recorded'
+        'id, total_amount, status, created_at, completed_at, commission_invoice_id, commission_amount, platform_fee_amount, fee_recorded'
       )
       .eq('shop_id', shopId)
       .gte('created_at', lookbackIso);
@@ -92,7 +93,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     const startMs = startOfToday.getTime();
     const endMs = endOfToday.getTime();
     const todayOrders = (Array.isArray(ordersData) ? ordersData : []).filter((o) => {
-      const isCompleted = o.status === 'completed' || o.order_status === 'completed';
+      const isCompleted = o.status === 'completed';
       if (!isCompleted) return false;
       const effectiveDate = o.completed_at || o.created_at;
       const effectiveMs = effectiveDate ? new Date(effectiveDate).getTime() : NaN;
