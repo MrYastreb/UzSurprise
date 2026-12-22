@@ -79,7 +79,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     }
 
     // 2. Завершённые заказы магазина за сегодня (00:00 - 24:00) по completed_at (с fallback на created_at)
-    // ИЗМЕНЕНО: легаси-колонка order_status больше не читается (гигиена Этапа 5)
+    // Legasy-колонка order_status удалена из схемы (гигиена Этапа 5) — не читаем её.
     const { data: ordersData, error: ordersError } = await supabase
       .from('orders')
       .select(
