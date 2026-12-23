@@ -1,8 +1,5 @@
 // src/pages/SellerFinancePage.jsx
-// Кабинет продавца «Финансы и комиссия»: карта (только маска), взаиморасчёты с платформой,
-// история инвойсов с частичными списаниями ATMOS (atmos_payment_events), оплата через
-// серверное ядро pay_commission_invoice, баннер скрытой витрины.
-// Деньги и долги фронтендом не меняются: только чтение по RLS + вызов защищённых RPC/endpoint.
+// Кабинет продавца «Финансы и комиссия»: полностью на i18n (t(key, default RU)).
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -17,14 +14,14 @@ const SETTLEMENT_TIMEOUT_MS = 15000;
 const LIVE_INVOICE_STATUSES = ['pending', 'unpaid', 'processing', 'partially_paid', 'overdue'];
 
 const INVOICE_BADGE = {
-  pending: { label: 'Выставлен', type: 'unpaid' },
-  unpaid: { label: 'Выставлен', type: 'unpaid' },
-  processing: { label: 'В обработке', type: 'unpaid' },
-  partially_paid: { label: 'Частично оплачен', type: 'unpaid' },
-  paid: { label: 'Оплачен', type: 'paid' },
-  failed: { label: 'Ошибка оплаты', type: 'error' },
-  overdue: { label: 'Просрочен', type: 'unpaid' },
-  cancelled: { label: 'Аннулирован', type: 'none' }
+  pending: { type: 'unpaid', key: 'badgePending', def: 'Выставлен' },
+  unpaid: { type: 'unpaid', key: 'badgePending', def: 'Выставлен' },
+  processing: { type: 'unpaid', key: 'badgeProcessing', def: 'В обработке' },
+  partially_paid: { type: 'unpaid', key: 'badgePartially', def: 'Частично оплачен' },
+  paid: { type: 'paid', key: 'badgePaid', def: 'Оплачен' },
+  failed: { type: 'error', key: 'badgeFailed', def: 'Ошибка оплаты' },
+  overdue: { type: 'unpaid', key: 'badgeOverdue', def: 'Просрочен' },
+  cancelled: { type: 'none', key: 'badgeCancelled', def: 'Аннулирован' }
 };
 
 function fmtDateTime(iso) {
@@ -250,12 +247,15 @@ export default function SellerFinancePage() {
       const record = Array.isArray(updated) ? updated[0] : updated;
       setStatusMessage({
         type: 'success',
-        text: `Оплата проведена на ${fmtMoney(rest)} UZS (статус: ${record?.status || 'paid'})`
+        text: t('sellerFinancePage.paySuccess', 'Оплата проведена на {{sum}} UZS (статус: {{status}})', {
+          sum: fmtMoney(rest),
+          status: record?.status || 'paid'
+        })
       });
       await load();
     } catch (err) {
       console.error('Ошибка оплаты счёта:', err);
-      setStatusMessage({ type: 'error', text: err?.message || 'Не удалось оплатить счёт' });
+      setStatusMessage({ type: 'error', text: err?.message || t('sellerFinancePage.payError', 'Не удалось оплатить счёт') });
     } finally {
       setProcessingInvoiceId(null);
     }
@@ -275,7 +275,7 @@ export default function SellerFinancePage() {
     e.preventDefault();
     const digits = cardNumber.replace(/\D/g, '');
     if (digits.length !== 16 || !cardExpiry.trim()) {
-      setBindMessage({ type: 'error', text: 'Введите 16 цифр карты и срок действия (MM/YY)' });
+      setBindMessage({ type: 'error', text: t('sellerFinancePage.bindErrDigits', 'Введите 16 цифр карты и срок действия (MM/YY)') });
       return;
     }
     setBindProcessing(true);
@@ -300,9 +300,9 @@ export default function SellerFinancePage() {
       }
       setBindSession(json?.transaction_id || json?.session_id || null);
       setBindStep('otp');
-      setBindMessage({ type: 'success', text: json?.message || 'SMS-код отправлен на телефон банка' });
+      setBindMessage({ type: 'success', text: json?.message || t('sellerFinancePage.bindSmsSent', 'SMS-код отправлен на телефон банка') });
     } catch (err) {
-      setBindMessage({ type: 'error', text: err?.message || 'Ошибка инициализации привязки' });
+      setBindMessage({ type: 'error', text: err?.message || t('sellerFinancePage.bindInitError', 'Ошибка инициализации привязки') });
     } finally {
       setBindProcessing(false);
     }
@@ -311,11 +311,11 @@ export default function SellerFinancePage() {
   const handleBindConfirm = async (e) => {
     e.preventDefault();
     if (!otpCode.trim()) {
-      setBindMessage({ type: 'error', text: 'Введите код из SMS' });
+      setBindMessage({ type: 'error', text: t('sellerFinancePage.bindErrOtp', 'Введите код из SMS') });
       return;
     }
     if (!bindSession) {
-      setBindMessage({ type: 'error', text: 'Сначала получите SMS: транзакция привязки не создана' });
+      setBindMessage({ type: 'error', text: t('sellerFinancePage.bindErrSession', 'Сначала получите SMS: транзакция привязки не создана') });
       return;
     }
     setBindProcessing(true);
@@ -342,30 +342,32 @@ export default function SellerFinancePage() {
       setShowBindModal(false);
       setStatusMessage({
         type: 'success',
-        text: `Карта привязана: маска ${json?.card_mask || 'сохранена'}; токен хранится только на сервере`
+        text: t('sellerFinancePage.bindSuccess', 'Карта привязана: маска {{mask}}; токен хранится только на сервере', {
+          mask: json?.card_mask || '—'
+        })
       });
       await load();
     } catch (err) {
-      setBindMessage({ type: 'error', text: err?.message || 'Ошибка подтверждения привязки' });
+      setBindMessage({ type: 'error', text: err?.message || t('sellerFinancePage.bindConfirmError', 'Ошибка подтверждения привязки') });
     } finally {
       setBindProcessing(false);
     }
   };
 
   if (loading || state === 'loading') {
-    return <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>Загрузка финансов…</div>;
+    return <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>{t('sellerFinancePage.loading', 'Загрузка финансов…')}</div>;
   }
 
   if (state === 'error') {
     return (
       <div style={{ padding: '40px', textAlign: 'center' }}>
-        <div style={{ color: '#b71c1c', marginBottom: '12px' }}>Не удалось загрузить данные кабинета</div>
+        <div style={{ color: '#b71c1c', marginBottom: '12px' }}>{t('sellerFinancePage.loadError', 'Не удалось загрузить данные кабинета')}</div>
         <button
           type="button"
           onClick={load}
           style={{ padding: '10px 18px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: 600 }}
         >
-          🔄 Повторить
+          {t('sellerFinancePage.retry', '🔄 Повторить')}
         </button>
       </div>
     );
@@ -375,13 +377,13 @@ export default function SellerFinancePage() {
     return (
       <div style={{ padding: '40px', maxWidth: '600px', margin: '0 auto', textAlign: 'center' }}>
         <div style={{ fontSize: '3rem', marginBottom: '10px' }}>🏪</div>
-        <p style={{ color: '#666', marginBottom: '15px' }}>У вас пока нет магазина — финансовый кабинет появится после его создания.</p>
+        <p style={{ color: '#666', marginBottom: '15px' }}>{t('sellerFinancePage.noShopText', 'У вас пока нет магазина — финансовый кабинет появится после его создания.')}</p>
         <button
           type="button"
           onClick={() => navigate('/create-shop')}
           style={{ backgroundColor: '#e91e63', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
         >
-          + Создать магазин
+          {t('sellerFinancePage.createShop', '+ Создать магазин')}
         </button>
       </div>
     );
@@ -401,13 +403,13 @@ export default function SellerFinancePage() {
   return (
     <div style={{ padding: '20px', maxWidth: '900px', margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '18px' }}>
-        <h1 style={{ margin: 0, fontSize: '1.6rem', color: '#333' }}>💳 Финансы и комиссия</h1>
+        <h1 style={{ margin: 0, fontSize: '1.6rem', color: '#333' }}>{t('sellerFinancePage.title', '💳 Финансы и комиссия')}</h1>
         <button
           type="button"
           onClick={load}
           style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}
         >
-          🔄 Обновить
+          {t('sellerFinancePage.refresh', '🔄 Обновить')}
         </button>
       </div>
 
@@ -447,8 +449,8 @@ export default function SellerFinancePage() {
           color: '#b71c1c',
           fontSize: '0.92rem'
         }}>
-          ⚠️ <strong>Витрина скрыта:</strong> есть просроченный долг по комиссии. Оплатите счёт — и товары
-          снова станут видны покупателям.
+          ⚠️ <strong>{t('sellerFinancePage.hiddenShowcaseTitle', 'Витрина скрыта:')}</strong>
+          {t('sellerFinancePage.hiddenShowcaseText', ' есть просроченный долг по комиссии. Оплатите счёт — и товары снова станут видны покупателям.')}
         </div>
       )}
 
@@ -481,18 +483,18 @@ export default function SellerFinancePage() {
         flexWrap: 'wrap'
       }}>
         <div>
-          <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '4px' }}>Карта для списаний ATMOS</div>
+          <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '4px' }}>{t('sellerFinancePage.cardWidgetLabel', 'Карта для списаний ATMOS')}</div>
           {activeShop?.atmos_card_mask ? (
             <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#212529', fontFamily: 'monospace' }}>
               💳 {activeShop.atmos_card_mask}
             </div>
           ) : (
             <div style={{ fontSize: '0.95rem', color: '#856404' }}>
-              Карта не привязана — автосписания комиссии будут недоступны
+              {t('sellerFinancePage.cardNotBound', 'Карта не привязана — автосписания комиссии будут недоступны')}
             </div>
           )}
           <div style={{ fontSize: '0.75rem', color: '#999', marginTop: '4px' }}>
-            Токен хранится только на сервере; здесь видна лишь маска
+            {t('sellerFinancePage.cardTokenNote', 'Токен хранится только на сервере; здесь видна лишь маска')}
           </div>
         </div>
         <button
@@ -509,50 +511,52 @@ export default function SellerFinancePage() {
             whiteSpace: 'nowrap'
           }}
         >
-          {activeShop?.atmos_card_mask ? 'Сменить карту' : 'Привязать карту'}
+          {activeShop?.atmos_card_mask ? t('sellerFinancePage.changeCard', 'Сменить карту') : t('sellerFinancePage.bindCard', 'Привязать карту')}
         </button>
       </div>
 
       {/* Сводка взаиморасчётов */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '20px' }}>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #4caf50' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Оборот (completed, {summary.completedCount})</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>
+            {t('sellerFinancePage.sumTurnover', 'Оборот (completed, {{count}})', { count: summary.completedCount })}
+          </div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#2e7d32' }}>{fmtMoney(summary.turnover)} UZS</div>
         </div>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #ff9800' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Комиссия 5%</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>{t('sellerFinancePage.sumCommission', 'Комиссия 5%')}</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#e65100' }}>{fmtMoney(summary.commission)} UZS</div>
         </div>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #2196f3' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Оплачено платформе</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>{t('sellerFinancePage.sumPaid', 'Оплачено платформе')}</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#1976d2' }}>{fmtMoney(summary.paidTotal)} UZS</div>
         </div>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #e91e63' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Долг магазина</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>{t('sellerFinancePage.sumDebt', 'Долг магазина')}</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: (parseFloat(activeShop?.commission_debt) || 0) > 0 ? '#d63384' : '#495057' }}>
             {fmtMoney(activeShop?.commission_debt)} UZS
           </div>
         </div>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #6c757d' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Остаток по живым счетам</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>{t('sellerFinancePage.sumLiveRest', 'Остаток по живым счетам')}</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#495057' }}>{fmtMoney(summary.liveRest)} UZS</div>
         </div>
         <div style={{ backgroundColor: '#fff', padding: '14px 16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.06)', borderLeft: '4px solid #9c27b0' }}>
-          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>Следующее списание</div>
-          <div style={{ fontSize: '1rem', fontWeight: 700, color: '#495057' }}>ежедневно, 00:00 (Ташкент)</div>
+          <div style={{ color: '#666', fontSize: '0.8rem', marginBottom: '4px' }}>{t('sellerFinancePage.sumNext', 'Следующее списание')}</div>
+          <div style={{ fontSize: '1rem', fontWeight: 700, color: '#495057' }}>{t('sellerFinancePage.sumNextValue', 'ежедневно, 00:00 (Ташкент)')}</div>
         </div>
       </div>
 
       {/* История инвойсов */}
-      <h2 style={{ fontSize: '1.15rem', color: '#333', marginBottom: '12px' }}>Счета и списания</h2>
+      <h2 style={{ fontSize: '1.15rem', color: '#333', marginBottom: '12px' }}>{t('sellerFinancePage.invoicesTitle', 'Счета и списания')}</h2>
       {invoices.length === 0 ? (
         <div style={{ padding: '24px', backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', textAlign: 'center', color: '#777' }}>
-          Счетов пока нет: они создаются автоматически по завершённым заказам
+          {t('sellerFinancePage.invoicesEmpty', 'Счетов пока нет: они создаются автоматически по завершённым заказам')}
         </div>
       ) : (
         invoices.map((inv) => {
           const rest = Math.max(0, Math.round(((parseFloat(inv.total_due) || 0) - (parseFloat(inv.paid_amount) || 0)) * 100) / 100);
-          const badge = INVOICE_BADGE[inv.status] || { label: inv.status, type: 'none' };
+          const badge = INVOICE_BADGE[inv.status] || { type: 'none', key: 'badgeCancelled', def: inv.status };
           const isLive = LIVE_INVOICE_STATUSES.includes(inv.status);
           const events = eventsByInvoice[inv.id] || [];
           const isBusy = processingInvoiceId === inv.id;
@@ -561,16 +565,17 @@ export default function SellerFinancePage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <strong style={{ fontFamily: 'monospace' }}>#{String(inv.id).substring(0, 8)}</strong>
-                  <span style={badgeStyle(badge.type)}>{badge.label}</span>
+                  <span style={badgeStyle(badge.type)}>{t(`sellerFinancePage.${badge.key}`, badge.def)}</span>
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#888' }}>
-                  создан: {fmtDateTime(inv.created_at)}{inv.paid_at ? ` · оплачен: ${fmtDateTime(inv.paid_at)}` : ''}
+                  {t('sellerFinancePage.invCreated', 'создан:')} {fmtDateTime(inv.created_at)}
+                  {inv.paid_at ? ` · ${t('sellerFinancePage.invPaidAt', 'оплачен:')} ${fmtDateTime(inv.paid_at)}` : ''}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap', fontSize: '0.92rem', color: '#444', marginBottom: '12px' }}>
-                <span>Счёт: <strong>{fmtMoney(inv.total_due)} UZS</strong></span>
-                <span>Оплачено: <strong style={{ color: '#2e7d32' }}>{fmtMoney(inv.paid_amount)} UZS</strong></span>
-                <span>Остаток: <strong style={{ color: rest > 0 ? '#d63384' : '#495057' }}>{fmtMoney(rest)} UZS</strong></span>
+                <span>{t('sellerFinancePage.invTotal', 'Счёт:')} <strong>{fmtMoney(inv.total_due)} UZS</strong></span>
+                <span>{t('sellerFinancePage.invPaid', 'Оплачено:')} <strong style={{ color: '#2e7d32' }}>{fmtMoney(inv.paid_amount)} UZS</strong></span>
+                <span>{t('sellerFinancePage.invRest', 'Остаток:')} <strong style={{ color: rest > 0 ? '#d63384' : '#495057' }}>{fmtMoney(rest)} UZS</strong></span>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
@@ -578,7 +583,9 @@ export default function SellerFinancePage() {
                   onClick={() => setExpandedId(expandedId === inv.id ? null : inv.id)}
                   style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem' }}
                 >
-                  {expandedId === inv.id ? 'Скрыть списания' : `Подробнее (${events.length})`}
+                  {expandedId === inv.id
+                    ? t('sellerFinancePage.hideEvents', 'Скрыть списания')
+                    : t('sellerFinancePage.moreEvents', 'Подробнее ({{count}})', { count: events.length })}
                 </button>
                 {(isLive || inv.status === 'failed') && rest > 0 && (
                   <button
@@ -598,14 +605,18 @@ export default function SellerFinancePage() {
                       whiteSpace: 'nowrap'
                     }}
                   >
-                    {isBusy ? 'Обработка...' : inv.status === 'failed' ? `Повторить оплату ${fmtMoney(rest)} UZS` : `Оплатить ${fmtMoney(rest)} UZS`}
+                    {isBusy
+                      ? t('sellerFinancePage.processing', 'Обработка...')
+                      : inv.status === 'failed'
+                        ? t('sellerFinancePage.retryPayBtn', 'Повторить оплату {{sum}} UZS', { sum: fmtMoney(rest) })
+                        : t('sellerFinancePage.payBtn', 'Оплатить {{sum}} UZS', { sum: fmtMoney(rest) })}
                   </button>
                 )}
               </div>
               {expandedId === inv.id && (
                 <div style={{ marginTop: '12px', borderTop: '1px solid #f0f0f0', paddingTop: '10px' }}>
                   {events.length === 0 ? (
-                    <div style={{ fontSize: '0.85rem', color: '#999' }}>Списаний ATMOS по этому счёту ещё не было</div>
+                    <div style={{ fontSize: '0.85rem', color: '#999' }}>{t('sellerFinancePage.noEvents', 'Списаний ATMOS по этому счёту ещё не было')}</div>
                   ) : (
                     events.map((ev) => (
                       <div key={ev.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', fontSize: '0.85rem', color: '#555', padding: '6px 0', borderBottom: '1px dashed #eee' }}>
@@ -636,7 +647,7 @@ export default function SellerFinancePage() {
         }}>
           <div style={{ backgroundColor: '#fff', borderRadius: '16px', padding: '24px', maxWidth: '420px', width: '100%', boxShadow: '0 10px 25px rgba(0,0,0,0.2)' }}>
             <h3 style={{ marginTop: 0, marginBottom: '15px', color: '#333' }}>
-              {bindStep === 'card' ? 'Привязка карты' : 'Подтверждение по SMS'}
+              {bindStep === 'card' ? t('sellerFinancePage.bindModalTitleCard', 'Привязка карты') : t('sellerFinancePage.bindModalTitleOtp', 'Подтверждение по SMS')}
             </h3>
             {bindMessage && (
               <div style={{
@@ -652,7 +663,7 @@ export default function SellerFinancePage() {
             )}
             {bindStep === 'card' ? (
               <form onSubmit={handleBindInit}>
-                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>Номер карты</label>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>{t('sellerFinancePage.cardNumberLabel', 'Номер карты')}</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -662,7 +673,7 @@ export default function SellerFinancePage() {
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '1rem', boxSizing: 'border-box', marginBottom: '12px' }}
                   required
                 />
-                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>Срок действия (MM/YY)</label>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>{t('sellerFinancePage.expiryLabel', 'Срок действия (MM/YY)')}</label>
                 <input
                   type="text"
                   value={cardExpiry}
@@ -673,22 +684,22 @@ export default function SellerFinancePage() {
                   required
                 />
                 <div style={{ fontSize: '0.75rem', color: '#999', margin: '8px 0 16px' }}>
-                  Карта привязывается к магазину «{activeShop?.name}»; токен хранится только на сервере ATMOS/платформы
+                  {t('sellerFinancePage.bindNote', 'Карта привязывается к магазину «{{shop}}»; токен хранится только на сервере ATMOS/платформы', { shop: activeShop?.name })}
                 </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <button type="button" onClick={() => setShowBindModal(false)} disabled={bindProcessing}
                     style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f1f3f5', color: '#333', fontWeight: 600, cursor: 'pointer' }}>
-                    Отмена
+                    {t('sellerFinancePage.cancel', 'Отмена')}
                   </button>
                   <button type="submit" disabled={bindProcessing}
                     style={{ flex: 1, padding: '12px', borderRadius: '8px', border: 'none', backgroundColor: '#e91e63', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>
-                    {bindProcessing ? 'Отправка...' : 'Получить SMS'}
+                    {bindProcessing ? t('sellerFinancePage.sending', 'Отправка...') : t('sellerFinancePage.getSms', 'Получить SMS')}
                   </button>
                 </div>
               </form>
             ) : (
               <form onSubmit={handleBindConfirm}>
-                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>Код из SMS</label>
+                <label style={{ display: 'block', marginBottom: '6px', fontWeight: 500, color: '#333' }}>{t('sellerFinancePage.otpLabel', 'Код из SMS')}</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -701,11 +712,11 @@ export default function SellerFinancePage() {
                 <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
                   <button type="button" onClick={() => setBindStep('card')} disabled={bindProcessing}
                     style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f1f3f5', color: '#333', fontWeight: 600, cursor: 'pointer' }}>
-                    Назад
+                    {t('sellerFinancePage.back', 'Назад')}
                   </button>
                   <button type="submit" disabled={bindProcessing}
                     style={{ flex: 1, padding: '12px', borderRadius: '8px', border: 'none', backgroundColor: '#2e7d32', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>
-                    {bindProcessing ? 'Проверка...' : 'Привязать'}
+                    {bindProcessing ? t('sellerFinancePage.checking', 'Проверка...') : t('sellerFinancePage.bindBtn', 'Привязать')}
                   </button>
                 </div>
               </form>
