@@ -2,6 +2,7 @@
 // Финансовая модель: баланс = полученная комиссия; долг = невыставленное + неоплаченные счета;
 // оплаты только через create_commission_invoice / pay_commission_invoice (серверные функции).
 // Все даты/время и дневное окно — по Ташкенту (Asia/Tashkent, UTC+5), как у ночного крона.
+// UI полностью на i18n: t('platformBalancePage.*', default RU).
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -13,18 +14,17 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const TZ = 'Asia/Tashkent';
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
-
 const LIVE_INVOICE_STATUSES = ['pending', 'unpaid', 'processing', 'partially_paid', 'overdue'];
 
 const INVOICE_BADGE = {
-  pending: { label: 'Выставлен', type: 'unpaid' },
-  unpaid: { label: 'Выставлен', type: 'unpaid' },
-  processing: { label: 'В обработке', type: 'unpaid' },
-  partially_paid: { label: 'Частично оплачен', type: 'unpaid' },
-  paid: { label: 'Оплачен', type: 'paid' },
-  failed: { label: 'Ошибка оплаты', type: 'error' },
-  overdue: { label: 'Просрочен', type: 'unpaid' },
-  cancelled: { label: 'Аннулирован', type: 'none' }
+  pending: { key: 'badgeIssued', def: 'Выставлен', type: 'unpaid' },
+  unpaid: { key: 'badgeIssued', def: 'Выставлен', type: 'unpaid' },
+  processing: { key: 'badgeProcessing', def: 'В обработке', type: 'unpaid' },
+  partially_paid: { key: 'badgePartially', def: 'Частично оплачен', type: 'unpaid' },
+  paid: { key: 'badgePaid', def: 'Оплачен', type: 'paid' },
+  failed: { key: 'badgeFailed', def: 'Ошибка оплаты', type: 'error' },
+  overdue: { key: 'badgeOverdue', def: 'Просрочен', type: 'unpaid' },
+  cancelled: { key: 'badgeCancelled', def: 'Аннулирован', type: 'none' }
 };
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
@@ -175,7 +175,7 @@ export default function PlatformBalancePage() {
       setDataLoading(false);
       setStatusMessage((prev) => prev || {
         type: 'error',
-        text: 'Превышено время ожидания загрузки данных платформы. Нажмите «Обновить».'
+        text: t('platformBalancePage.loadTimeout', 'Превышено время ожидания загрузки данных платформы. Нажмите «Обновить».')
       });
     }, 8000);
     try {
@@ -285,21 +285,19 @@ export default function PlatformBalancePage() {
           ? Math.max(0, Math.round(((parseFloat(live.total_due) || 0) - (parseFloat(live.paid_amount) || 0)) * 100) / 100)
           : 0;
         let badge;
-        if (live) badge = INVOICE_BADGE[live.status] || { label: live.status, type: 'none' };
-        else if (uninvoicedDebt > 0) badge = { label: 'Не выставлен', type: 'unpaid' };
-        else if (hasPaidByShop.get(shop.id)) badge = { label: 'Оплачен', type: 'paid' };
-        else badge = { label: 'Нет счёта', type: 'none' };
-
+        if (live) badge = INVOICE_BADGE[live.status] || { key: 'badgeCancelled', def: live.status, type: 'none' };
+        else if (uninvoicedDebt > 0) badge = { key: 'badgeUninvoiced', def: 'Не выставлен', type: 'unpaid' };
+        else if (hasPaidByShop.get(shop.id)) badge = { key: 'badgePaid', def: 'Оплачен', type: 'paid' };
+        else badge = { key: 'badgeNoInvoice', def: 'Нет счёта', type: 'none' };
         const lastPayment = lastPaymentByShop.get(shop.id) || null;
         const lastActivityMs = Math.max(
           lastPayment?.ms || 0,
           lastInvoiceTouchByShop.get(shop.id) || 0,
           lastCompletedByShop.get(shop.id) || 0
         );
-
         return {
           shopId: shop.id,
-          shopName: shop.name || 'Без названия',
+          shopName: shop.name || t('platformBalancePage.unnamedShop', 'Без названия'),
           ordersCount: shopTodayOrders.length,
           todaySales,
           todayDebt: Math.round((uninvoicedTodayByShop.get(shop.id) || 0) * 100) / 100,
@@ -310,27 +308,26 @@ export default function PlatformBalancePage() {
           paidToday: Math.round((paidTodayByShop.get(shop.id) || 0) * 100) / 100,
           lastPaymentIso: lastPayment?.iso || null,
           lastActivityMs,
-          badgeLabel: badge.label,
+          badgeKey: badge.key,
+          badgeDef: badge.def,
           badgeType: badge.type
         };
       });
-
       rows.sort((a, b) => (b.lastActivityMs - a.lastActivityMs) || a.shopName.localeCompare(b.shopName, 'ru'));
 
       const totalUninvoiced = Math.round(Array.from(uninvoicedByShop.values()).reduce((s, v) => s + v, 0) * 100) / 100;
-
       setBalance(currentBalance);
       setStats({ totalTransactions: txCount || 0, totalUninvoiced });
       setShopsSummary(rows);
       hasLoadedOnceRef.current = true;
     } catch (err) {
       console.error('Ошибка загрузки данных платформы:', err);
-      setStatusMessage({ type: 'error', text: err?.message || 'Ошибка загрузки данных платформы' });
+      setStatusMessage({ type: 'error', text: err?.message || t('platformBalancePage.loadError', 'Ошибка загрузки данных платформы') });
     } finally {
       clearTimeout(watchdog);
       setDataLoading(false);
     }
-  }, [user, isAdminOrOwner]);
+  }, [user, isAdminOrOwner, t]);
 
   useEffect(() => {
     if (!loading && user && isAdminOrOwner) {
@@ -352,12 +349,15 @@ export default function PlatformBalancePage() {
       const record = Array.isArray(created) ? created[0] : created;
       setStatusMessage({
         type: 'success',
-        text: `Счёт для «${row.shopName}» создан на ${(parseFloat(record?.total_due) || 0).toLocaleString('ru-RU')} UZS (статус: выставлен)`
+        text: t('platformBalancePage.invoiceCreated', 'Счёт для «{shop}» создан на {sum} UZS (статус: выставлен)', {
+          shop: row.shopName,
+          sum: (parseFloat(record?.total_due) || 0).toLocaleString('ru-RU')
+        })
       });
       await fetchPlatformData({ showSpinner: false });
     } catch (err) {
       console.error('Ошибка создания счёта:', err);
-      setStatusMessage({ type: 'error', text: err?.message || 'Не удалось создать счёт' });
+      setStatusMessage({ type: 'error', text: err?.message || t('platformBalancePage.invoiceCreateError', 'Не удалось создать счёт') });
     } finally {
       setProcessingShopId(null);
     }
@@ -375,12 +375,16 @@ export default function PlatformBalancePage() {
       const record = Array.isArray(updated) ? updated[0] : updated;
       setStatusMessage({
         type: 'success',
-        text: `Оплата по счёту «${row.shopName}» проведена на ${row.liveRest.toLocaleString('ru-RU')} UZS (статус: ${record?.status || 'paid'})`
+        text: t('platformBalancePage.paySuccess', 'Оплата по счёту «{shop}» проведена на {sum} UZS (статус: {status})', {
+          shop: row.shopName,
+          sum: row.liveRest.toLocaleString('ru-RU'),
+          status: record?.status || 'paid'
+        })
       });
       await fetchPlatformData({ showSpinner: false });
     } catch (err) {
       console.error('Ошибка оплаты счёта:', err);
-      setStatusMessage({ type: 'error', text: err?.message || 'Не удалось оплатить счёт' });
+      setStatusMessage({ type: 'error', text: err?.message || t('platformBalancePage.payError', 'Не удалось оплатить счёт') });
     } finally {
       setProcessingShopId(null);
     }
@@ -411,45 +415,53 @@ export default function PlatformBalancePage() {
   return (
     <div style={{ padding: '20px', maxWidth: '1150px', margin: '0 auto' }}>
       <h1 style={{ marginBottom: '24px', textAlign: 'center' }}>{t('platformBalancePage.title')}</h1>
+
       <div style={{ padding: '28px', backgroundColor: '#e8f5e9', borderRadius: '12px', textAlign: 'center', marginBottom: '24px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
         <div style={{ fontSize: '1.15rem', color: '#555', marginBottom: '8px' }}>{t('platformBalancePage.currentBalance')}</div>
         <div style={{ fontSize: '2.8rem', color: '#2e7d32', fontWeight: 'bold', margin: '8px 0' }}>
           {balance?.toLocaleString('ru-RU')} UZS
         </div>
       </div>
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '28px' }}>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
           <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>{t('platformBalancePage.totalTransactions')}</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#1976d2' }}>{stats.totalTransactions}</div>
         </div>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>Продажи за сегодня ({dateLabel})</div>
+          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>
+            {t('platformBalancePage.sumTodaySales', 'Продажи за сегодня ({date})', { date: dateLabel })}
+          </div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#2e7d32' }}>{totalTodaySales.toLocaleString('ru-RU')} UZS</div>
         </div>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>Долг за сегодня (5%)</div>
+          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>{t('platformBalancePage.sumTodayDebt', 'Долг за сегодня (5%)')}</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: totalTodayDebt > 0 ? '#d63384' : '#388e3c' }}>{totalTodayDebt.toLocaleString('ru-RU')} UZS</div>
         </div>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>Не выставлено (всё время)</div>
+          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>{t('platformBalancePage.sumUninvoiced', 'Не выставлено (всё время)')}</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: stats.totalUninvoiced > 0 ? '#d63384' : '#388e3c' }}>{stats.totalUninvoiced.toLocaleString('ru-RU')} UZS</div>
         </div>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
-          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>Оплачено сегодня</div>
+          <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>{t('platformBalancePage.sumPaidToday', 'Оплачено сегодня')}</div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#2e7d32' }}>{totalPaidToday.toLocaleString('ru-RU')} UZS</div>
         </div>
       </div>
+
       {statusMessage && (
         <div style={{ padding: '14px 18px', borderRadius: '10px', marginBottom: '20px', backgroundColor: statusMessage.type === 'success' ? '#e8f5e9' : '#fdecea', color: statusMessage.type === 'success' ? '#1b5e20' : '#b71c1c', border: `1px solid ${statusMessage.type === 'success' ? '#a5d6a7' : '#f5c6cb'}` }}>
           {statusMessage.text}
         </div>
       )}
+
       <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflowX: 'auto' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Магазины за сегодня ({dateLabel}, 00:00 – 24:00)</h2>
+            <h2 style={{ margin: 0, fontSize: '1.2rem' }}>
+              {t('platformBalancePage.tableTitle', 'Магазины за сегодня ({date}, 00:00 – 24:00)', { date: dateLabel })}
+            </h2>
             <div style={{ fontSize: '0.8rem', color: '#888', marginTop: '4px' }}>
-              Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа) · время по Ташкенту (UTC+5)
+              {t('platformBalancePage.tableSubtitle', 'Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа) · время по Ташкенту (UTC+5)')}
             </div>
           </div>
           <button
@@ -458,27 +470,29 @@ export default function PlatformBalancePage() {
             disabled={Boolean(processingShopId) || dataLoading}
             style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: '600', whiteSpace: 'nowrap' }}
           >
-            🔄 Обновить
+            {t('platformBalancePage.refresh', '🔄 Обновить')}
           </button>
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ backgroundColor: '#fafafa', borderBottom: '1px solid #e0e0e0' }}>
-              <th style={{ padding: '12px 16px' }}>Магазин</th>
-              <th style={{ padding: '12px 16px' }}>Заказов</th>
-              <th style={{ padding: '12px 16px' }}>Продажи за сегодня</th>
-              <th style={{ padding: '12px 16px' }}>Долг за сегодня (5%)</th>
-              <th style={{ padding: '12px 16px' }}>Долг магазина</th>
-              <th style={{ padding: '12px 16px' }}>Оплачено сегодня</th>
-              <th style={{ padding: '12px 16px' }}>Последняя оплата</th>
-              <th style={{ padding: '12px 16px' }}>Статус</th>
-              <th style={{ padding: '12px 16px', textAlign: 'right' }}>Действие</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colShop', 'Магазин')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colOrders', 'Заказов')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colTodaySales', 'Продажи за сегодня')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colTodayDebt', 'Долг за сегодня (5%)')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colShopDebt', 'Долг магазина')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colPaidToday', 'Оплачено сегодня')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colLastPayment', 'Последняя оплата')}</th>
+              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colStatus', 'Статус')}</th>
+              <th style={{ padding: '12px 16px', textAlign: 'right' }}>{t('platformBalancePage.colAction', 'Действие')}</th>
             </tr>
           </thead>
           <tbody>
             {shopsSummary.length === 0 ? (
               <tr>
-                <td colSpan={9} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>Магазины не найдены</td>
+                <td colSpan={9} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
+                  {t('platformBalancePage.noShops', 'Магазины не найдены')}
+                </td>
               </tr>
             ) : (
               shopsSummary.map((row) => {
@@ -493,7 +507,7 @@ export default function PlatformBalancePage() {
                     <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600' }}>{row.paidToday.toLocaleString('ru-RU')} UZS</td>
                     <td style={{ padding: '12px 16px', color: '#555', whiteSpace: 'nowrap' }}>{fmtDateTime(row.lastPaymentIso)}</td>
                     <td style={{ padding: '12px 16px' }}>
-                      <span style={badgeStyle(row.badgeType)}>{row.badgeLabel}</span>
+                      <span style={badgeStyle(row.badgeType)}>{t(`platformBalancePage.${row.badgeKey}`, row.badgeDef)}</span>
                     </td>
                     <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                       {row.liveInvoice ? (
@@ -503,7 +517,9 @@ export default function PlatformBalancePage() {
                           onClick={() => handlePayInvoice(row)}
                           style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy || row.liveRest <= 0 ? 'not-allowed' : 'pointer', backgroundColor: '#2e7d32', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
                         >
-                          {isBusy ? 'Обработка...' : `Оплатить остаток ${row.liveRest.toLocaleString('ru-RU')} UZS`}
+                          {isBusy
+                            ? t('platformBalancePage.processing', 'Обработка...')
+                            : t('platformBalancePage.payRestBtn', 'Оплатить остаток {sum} UZS', { sum: row.liveRest.toLocaleString('ru-RU') })}
                         </button>
                       ) : row.uninvoicedDebt > 0 ? (
                         <button
@@ -512,7 +528,9 @@ export default function PlatformBalancePage() {
                           onClick={() => handleCreateInvoice(row)}
                           style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy ? 'not-allowed' : 'pointer', backgroundColor: '#e91e63', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
                         >
-                          {isBusy ? 'Обработка...' : `Создать счёт ${row.uninvoicedDebt.toLocaleString('ru-RU')} UZS`}
+                          {isBusy
+                            ? t('platformBalancePage.processing', 'Обработка...')
+                            : t('platformBalancePage.createInvoiceBtn', 'Создать счёт {sum} UZS', { sum: row.uninvoicedDebt.toLocaleString('ru-RU') })}
                         </button>
                       ) : (
                         <button
@@ -520,7 +538,7 @@ export default function PlatformBalancePage() {
                           disabled
                           style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: 'not-allowed', backgroundColor: '#e9ecef', color: '#868e96' }}
                         >
-                          Создать и оплатить счёт
+                          {t('platformBalancePage.createAndPayDisabled', 'Создать и оплатить счёт')}
                         </button>
                       )}
                     </td>
