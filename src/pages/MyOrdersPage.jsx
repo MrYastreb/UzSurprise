@@ -13,7 +13,6 @@ export default function MyOrdersPage({ user }) {
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [balance, setBalance] = useState(0);
   const navigate = useNavigate();
-
   const currentUserId = user?.id || null;
   const hasLoadedOnceRef = useRef(false);
 
@@ -37,27 +36,22 @@ export default function MyOrdersPage({ user }) {
         }
         return;
       }
-
       if (showSpinner) {
         setLoading(true);
       }
       setError(null);
-
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
           setError(t('myOrdersPage.errorText'));
         }
       }, 8000);
-
       try {
         const path =
           `/orders?select=id,total_amount,status,created_at,cancellation_reason,delivery_photo_url,shops(name),order_items(id,quantity,price,products(name_ru,image_url))` +
           `&buyer_id=eq.${encodeURIComponent(currentUserId)}&order=created_at.desc`;
-
         const data = await supabaseRestGet(path);
         if (isCancelled()) return;
-
         setOrders(Array.isArray(data) ? data : []);
         setError(null);
         hasLoadedOnceRef.current = true;
@@ -77,7 +71,6 @@ export default function MyOrdersPage({ user }) {
 
   useEffect(() => {
     let cancelled = false;
-
     if (currentUserId) {
       fetchOrders({
         showSpinner: !hasLoadedOnceRef.current,
@@ -88,7 +81,6 @@ export default function MyOrdersPage({ user }) {
       setOrders([]);
       setLoading(false);
     }
-
     return () => {
       cancelled = true;
     };
@@ -96,7 +88,8 @@ export default function MyOrdersPage({ user }) {
 
   const handleCancelOrder = async (orderId) => {
     const order = orders.find((o) => o.id === orderId);
-    if (!order || !['created', 'paid'].includes(order.status)) {
+    // Новая модель: отмена возможна только из pending / confirmed
+    if (!order || !['pending', 'confirmed'].includes(order.status)) {
       alert(t('myOrdersPage.cannotCancel'));
       return;
     }
@@ -105,14 +98,11 @@ export default function MyOrdersPage({ user }) {
     }
     try {
       setCancellingOrderId(orderId);
-
       const { data: refundResult, error: refundError } = await supabase
         .rpc('refund_order_payment', { p_order_id: orderId });
-
       if (refundError || !refundResult?.success) {
         throw refundError || new Error('Refund error');
       }
-
       await fetchOrders({ showSpinner: false });
       await refreshBalance();
       alert(t('myOrdersPage.cancelSuccess', { amount: order.total_amount }));
@@ -141,11 +131,15 @@ export default function MyOrdersPage({ user }) {
       }
     }
     const statusMap = {
-      'created': { text: t('myOrdersPage.statusNew'), color: '#e91e63' },
-      'paid': { text: t('myOrdersPage.statusPaid'), color: '#ff9800' },
-      'shipped': { text: t('myOrdersPage.statusShipped'), color: '#2196f3' },
-      'delivered': { text: t('myOrdersPage.statusDelivered'), color: '#4caf50' },
-      'completed': { text: t('myOrdersPage.statusCompleted'), color: '#4caf50' }
+      pending: { text: t('myOrdersPage.statusPending', 'Новый'), color: '#e91e63' },
+      confirmed: { text: t('myOrdersPage.statusConfirmed', 'Принят'), color: '#ff9800' },
+      in_delivery: { text: t('myOrdersPage.statusInDelivery', 'В доставке'), color: '#2196f3' },
+      completed: { text: t('myOrdersPage.statusCompleted', 'Завершён'), color: '#4caf50' },
+      // легаси-алиасы на случай старых строк
+      created: { text: t('myOrdersPage.statusPending', 'Новый'), color: '#e91e63' },
+      paid: { text: t('myOrdersPage.statusConfirmed', 'Принят'), color: '#ff9800' },
+      shipped: { text: t('myOrdersPage.statusInDelivery', 'В доставке'), color: '#2196f3' },
+      delivered: { text: t('myOrdersPage.statusCompleted', 'Завершён'), color: '#4caf50' }
     };
     const config = statusMap[order.status] || { text: order.status, color: '#333' };
     return (
@@ -162,7 +156,6 @@ export default function MyOrdersPage({ user }) {
   if (loading && orders.length === 0) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>{t('myOrdersPage.loading')}</div>;
   }
-
   if (error && orders.length === 0) {
     return (
       <div style={{ padding: '20px', textAlign: 'center', color: 'red' }}>
@@ -202,6 +195,7 @@ export default function MyOrdersPage({ user }) {
         orders.map((order) => {
           const orderItem = order.order_items?.[0];
           const product = orderItem?.products;
+          const canCancel = order.status === 'pending' || order.status === 'confirmed';
           return (
             <div
               key={order.id}
@@ -250,7 +244,6 @@ export default function MyOrdersPage({ user }) {
                   </div>
                 </div>
               )}
-
               {order.delivery_photo_url && (
                 <div style={{
                   padding: '12px',
@@ -280,7 +273,6 @@ export default function MyOrdersPage({ user }) {
                   </div>
                 </div>
               )}
-
               {order.cancellation_reason && (
                 <div style={{
                   padding: '10px',
@@ -298,7 +290,7 @@ export default function MyOrdersPage({ user }) {
                   {t('myOrdersPage.amount')} {order.total_amount} UZS
                 </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  {(order.status === 'created' || order.status === 'paid') && (
+                  {canCancel && (
                     <button
                       onClick={() => handleCancelOrder(order.id)}
                       disabled={cancellingOrderId === order.id}

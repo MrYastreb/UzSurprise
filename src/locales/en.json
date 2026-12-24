@@ -164,7 +164,11 @@
     "cancelSuccess": "✅ Order cancelled. Refunded: {{amount}} UZS",
     "cancelError": "Cancellation error: {{error}}",
     "pcs": "pcs.",
-    "cannotCancel": "This order is already cancelled or cannot be cancelled."
+    "cannotCancel": "This order is already cancelled or cannot be cancelled.",
+    "statusPending": "New", 
+    "statusConfirmed": "Accepted", 
+    "statusInDelivery": "In delivery", 
+    "statusCancelled": "Cancelled"
   },
   "shopsPage": {
     "title": "All Shops",
@@ -575,7 +579,10 @@
     "cancelling": "Processing...",
     "cancelBtn": "❌ Cancel Order",
     "backToList": "← Back to list",
-    "dateLabel": "Order date: {{date}}"
+    "dateLabel": "Order date: {{date}}",
+    "statusPending": "New", 
+    "statusConfirmed": "Accepted", 
+    "statusInDelivery": "In delivery"
   },
   "registerPage": {
     "title": "Register",

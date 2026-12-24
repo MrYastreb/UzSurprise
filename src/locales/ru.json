@@ -164,7 +164,11 @@
     "cancelSuccess": "✅ Заказ отменён. Возвращено: {{amount}} UZS",
     "cancelError": "Ошибка при отмене: {{error}}",
     "pcs": "шт.",
-    "cannotCancel": "Этот заказ уже отменён или не может быть отменён."
+    "cannotCancel": "Этот заказ уже отменён или не может быть отменён.",
+    "statusPending": "Новый", 
+    "statusConfirmed": "Принят", 
+    "statusInDelivery": "В доставке", 
+    "statusCancelled": "Отменён"
   },
   "shopsPage": {
     "title": "Все магазины",
@@ -575,7 +579,10 @@
     "cancelling": "Обработка...",
     "cancelBtn": "❌ Отменить заказ",
     "backToList": "← Назад к списку",
-    "dateLabel": "Дата заказа: {{date}}"
+    "dateLabel": "Дата заказа: {{date}}",
+    "statusPending": "Новый", 
+    "statusConfirmed": "Принят", 
+    "statusInDelivery": "В доставке"
   },
   "registerPage": {
     "title": "Регистрация",

@@ -7,6 +7,7 @@ import { supabase, supabaseRestGet } from '../utils/supabaseClient';
 import { fetchShopBalance } from '../utils/balance';
 
 const ACTION_TIMEOUT_MS = 10000;
+const TZ = 'Asia/Tashkent';
 
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
@@ -408,11 +409,9 @@ export default function SellerOrdersPage({ activeShop }) {
       </div>
     );
   }
-
   if (loading && orders.length === 0) {
     return <div style={{ padding: '20px', textAlign: 'center' }}>Загрузка заказов магазина...</div>;
   }
-
   if (error && orders.length === 0) {
     return (
       <div style={{ padding: '30px', textAlign: 'center', color: '#d32f2f' }}>
@@ -517,7 +516,7 @@ export default function SellerOrdersPage({ activeShop }) {
                   Заказ #{order.id.substring(0, 8)}
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: '#888' }}>
-                  {new Date(order.created_at).toLocaleString()}
+                  {new Date(order.created_at).toLocaleString('ru-RU', { timeZone: TZ })}
                 </span>
               </div>
               {product && (

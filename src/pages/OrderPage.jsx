@@ -4,6 +4,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../utils/supabaseClient';
 import { useTranslation } from 'react-i18next';
 
+const TZ = 'Asia/Tashkent';
+
 export default function OrderPage({ user }) {
   const { t, i18n } = useTranslation();
   const { id } = useParams();
@@ -13,28 +15,18 @@ export default function OrderPage({ user }) {
   const [error, setError] = useState(null);
   const [cancelling, setCancelling] = useState(false);
 
-  // ✅ Отмена заказа через refund_order_payment
   const handleCancelOrder = async () => {
     if (cancelling) return;
-    if (!window.confirm(t('orderPage.cancelConfirm'))) {
-      return;
-    }
+    if (!window.confirm(t('orderPage.cancelConfirm'))) return;
     try {
       setCancelling(true);
-
       const { data: refundResult, error: refundError } = await supabase
         .rpc('refund_order_payment', { p_order_id: id });
-
-      if (refundError) {
-        throw refundError;
-      }
-
+      if (refundError) throw refundError;
       if (!refundResult || refundResult.success === false) {
         throw new Error(refundResult?.error || t('orderPage.refundError'));
       }
-
-      setOrder(prev => (prev ? { ...prev, status: 'cancelled' } : prev));
-
+      setOrder((prev) => (prev ? { ...prev, status: 'cancelled' } : prev));
       alert(t('orderPage.cancelSuccess', { amount: refundResult.amount ?? order?.total_amount ?? 0 }));
     } catch (err) {
       console.error('Ошибка отмены заказа:', err);
@@ -46,14 +38,18 @@ export default function OrderPage({ user }) {
 
   const renderStatusBadge = (status) => {
     const statusMap = {
-      'created': { text: t('orderPage.statusCreated'), bg: '#fff8e1', color: '#5d4037' },
-      'paid': { text: t('orderPage.statusPaid'), bg: '#e3f2fd', color: '#0d47a1' },
-      'shipped': { text: t('orderPage.statusShipped'), bg: '#f3e5f5', color: '#4a148c' },
-      'delivered': { text: t('orderPage.statusDelivered'), bg: '#e8f5e9', color: '#1b5e20' },
-      'completed': { text: t('orderPage.statusCompleted'), bg: '#e8f5e9', color: '#1b5e20' },
-      'cancelled': { text: t('orderPage.statusCancelled'), bg: '#ffebee', color: '#e53935' }
+      pending: { text: t('orderPage.statusPending', 'Новый'), bg: '#fff8e1', color: '#5d4037' },
+      confirmed: { text: t('orderPage.statusConfirmed', 'Принят'), bg: '#e3f2fd', color: '#0d47a1' },
+      in_delivery: { text: t('orderPage.statusInDelivery', 'В доставке'), bg: '#f3e5f5', color: '#4a148c' },
+      completed: { text: t('orderPage.statusCompleted', 'Завершён'), bg: '#e8f5e9', color: '#1b5e20' },
+      cancelled: { text: t('orderPage.statusCancelled', 'Отменён'), bg: '#ffebee', color: '#e53935' },
+      // легаси-алиасы
+      created: { text: t('orderPage.statusPending', 'Новый'), bg: '#fff8e1', color: '#5d4037' },
+      paid: { text: t('orderPage.statusConfirmed', 'Принят'), bg: '#e3f2fd', color: '#0d47a1' },
+      shipped: { text: t('orderPage.statusInDelivery', 'В доставке'), bg: '#f3e5f5', color: '#4a148c' },
+      delivered: { text: t('orderPage.statusCompleted', 'Завершён'), bg: '#e8f5e9', color: '#1b5e20' }
     };
-    const config = statusMap[status] || statusMap['created'];
+    const config = statusMap[status] || { text: status, bg: '#f1f3f5', color: '#666' };
     return (
       <span style={{ backgroundColor: config.bg, color: config.color, padding: '5px 10px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: '500' }}>
         {config.text}
@@ -101,7 +97,6 @@ export default function OrderPage({ user }) {
       </div>
     );
   }
-
   if (error) {
     return (
       <div style={{ backgroundColor: '#ffdddd', color: 'red', padding: '15px', borderRadius: '8px', margin: '20px', textAlign: 'center' }}>
@@ -110,8 +105,10 @@ export default function OrderPage({ user }) {
       </div>
     );
   }
-
   if (!order) return null;
+
+  const canCancel = order.status === 'pending' || order.status === 'confirmed';
+  const locale = i18n.language === 'uz' ? 'uz-UZ' : i18n.language === 'en' ? 'en-US' : 'ru-RU';
 
   return (
     <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
@@ -122,7 +119,7 @@ export default function OrderPage({ user }) {
       <div style={{ backgroundColor: 'white', border: '1px solid #eee', borderRadius: '12px', padding: '20px', marginBottom: '20px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
         {/* Информация о магазине */}
         <div style={{ marginBottom: '20px', paddingBottom: '15px', borderBottom: '1px solid #f0f0f0' }}>
-          <strong>{t('orderPage.shopLabel')}</strong> {order.shops?.name || '—'}<br />
+          <strong>{t('orderPage.shopLabel')}</strong> {order.shops?.name || '—'} <br />
           <span style={{ color: '#666', fontSize: '0.9rem' }}>
             {order.shops?.address || ''} {order.shops?.phone ? `| ${order.shops.phone}` : ''}
           </span>
@@ -150,16 +147,16 @@ export default function OrderPage({ user }) {
         </div>
         {/* Кнопки действий */}
         <div style={{ marginTop: '25px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          {(order.status === 'created' || order.status === 'paid') && (
-            <button 
+          {canCancel && (
+            <button
               onClick={handleCancelOrder}
               disabled={cancelling}
-              style={{ 
-                backgroundColor: cancelling ? '#ccc' : '#ffebee', 
+              style={{
+                backgroundColor: cancelling ? '#ccc' : '#ffebee',
                 color: cancelling ? '#666' : '#c62828',
                 border: '1px solid #ef9a9a',
-                padding: '10px 20px', 
-                borderRadius: '8px', 
+                padding: '10px 20px',
+                borderRadius: '8px',
                 cursor: cancelling ? 'not-allowed' : 'pointer',
                 fontWeight: '500'
               }}
@@ -167,24 +164,20 @@ export default function OrderPage({ user }) {
               {cancelling ? t('orderPage.cancelling') : t('orderPage.cancelBtn')}
             </button>
           )}
-          <button 
-            onClick={() => navigate('/my-orders')} 
-            style={{ 
-              backgroundColor: '#f0f0f0', 
-              color: '#333', 
-              border: 'none', 
-              padding: '10px 20px', 
-              borderRadius: '8px', 
-              cursor: 'pointer',
-              fontWeight: '500'
-            }}
+          <button
+            onClick={() => navigate('/my-orders')}
+            style={{ backgroundColor: '#f0f0f0', color: '#333', border: 'none', padding: '10px 20px', borderRadius: '8px', cursor: 'pointer', fontWeight: '500' }}
           >
             {t('orderPage.backToList')}
           </button>
         </div>
       </div>
       <div style={{ textAlign: 'center', fontSize: '0.8rem', color: '#999' }}>
-        {t('orderPage.dateLabel', { date: new Date(order.created_at).toLocaleString(i18n.language === 'uz' ? 'uz-UZ' : i18n.language === 'en' ? 'en-US' : 'ru-RU') })}
+        {t('orderPage.dateLabel', {
+          date: new Date(order.created_at).toLocaleString(locale, {
+            timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+          })
+        })}
       </div>
     </div>
   );

@@ -164,7 +164,11 @@
     "cancelSuccess": "✅ Buyurtma bekor qilindi. Qaytarildi: {{amount}} UZS",
     "cancelError": "Bekor qilişda xatolik: {{error}}",
     "pcs": "dona",
-    "cannotCancel": "Bu buyurtma allaqaçon bekor qilingan yoki bekor qilib bölmaydi."
+    "cannotCancel": "Bu buyurtma allaqaçon bekor qilingan yoki bekor qilib bölmaydi.",
+    "statusPending": "Yangi", 
+    "statusConfirmed": "Qabul qilingan", 
+    "statusInDelivery": "Yetkazilmoqda", 
+    "statusCancelled": "Bekor qilingan"
   },
   "shopsPage": {
     "title": "Barça dökonlar",
@@ -575,7 +579,10 @@
     "cancelling": "Jarayonda...",
     "cancelBtn": "❌ Buyurtmani bekor qiliş",
     "backToList": "← Röyxatga qaytiş",
-    "dateLabel": "Buyurtma sanasi: {{date}}"
+    "dateLabel": "Buyurtma sanasi: {{date}}",
+    "statusPending": "Yangi", 
+    "statusConfirmed": "Qabul qilingan", 
+    "statusInDelivery": "Yetkazilmoqda"
   },
   "registerPage": {
     "title": "Röyxatdan ötiş",
