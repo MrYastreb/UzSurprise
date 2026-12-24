@@ -2,7 +2,7 @@
 // Финансовая модель: баланс = полученная комиссия; долг = невыставленное + неоплаченные счета;
 // оплаты только через create_commission_invoice / pay_commission_invoice (серверные функции).
 // Все даты/время и дневное окно — по Ташкенту (Asia/Tashkent, UTC+5), как у ночного крона.
-// UI полностью на i18n: t('platformBalancePage.*', default RU).
+// UI полностью на i18n: t('platformBalancePage.*', default RU); интерполяция только {{var}}.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +36,6 @@ function withTimeout(promise, ms, timeoutMessage = 'Превышено врем�
   ]);
 }
 
-// Дневное окно строго по Ташкенту (совпадает с getTashkentDayBounds в settle-cron)
 function getTodayBounds() {
   const now = new Date();
   const t = new Date(now.getTime() + TASHKENT_OFFSET_MS);
@@ -349,7 +348,7 @@ export default function PlatformBalancePage() {
       const record = Array.isArray(created) ? created[0] : created;
       setStatusMessage({
         type: 'success',
-        text: t('platformBalancePage.invoiceCreated', 'Счёт для «{shop}» создан на {sum} UZS (статус: выставлен)', {
+        text: t('platformBalancePage.invoiceCreated', 'Счёт для «{{shop}}» создан на {{sum}} UZS (статус: выставлен)', {
           shop: row.shopName,
           sum: (parseFloat(record?.total_due) || 0).toLocaleString('ru-RU')
         })
@@ -375,7 +374,7 @@ export default function PlatformBalancePage() {
       const record = Array.isArray(updated) ? updated[0] : updated;
       setStatusMessage({
         type: 'success',
-        text: t('platformBalancePage.paySuccess', 'Оплата по счёту «{shop}» проведена на {sum} UZS (статус: {status})', {
+        text: t('platformBalancePage.paySuccess', 'Оплата по счёту «{{shop}}» проведена на {{sum}} UZS (статус: {{status}})', {
           shop: row.shopName,
           sum: row.liveRest.toLocaleString('ru-RU'),
           status: record?.status || 'paid'
@@ -430,7 +429,7 @@ export default function PlatformBalancePage() {
         </div>
         <div style={{ padding: '18px', backgroundColor: '#f5f5f5', borderRadius: '10px', textAlign: 'center' }}>
           <div style={{ fontSize: '0.9rem', color: '#666', marginBottom: '8px' }}>
-            {t('platformBalancePage.sumTodaySales', 'Продажи за сегодня ({date})', { date: dateLabel })}
+            {t('platformBalancePage.sumTodaySales', 'Продажи за сегодня ({{date}})', { date: dateLabel })}
           </div>
           <div style={{ fontSize: '1.8rem', fontWeight: 'bold', color: '#2e7d32' }}>{totalTodaySales.toLocaleString('ru-RU')} UZS</div>
         </div>
@@ -458,7 +457,7 @@ export default function PlatformBalancePage() {
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: '1.2rem' }}>
-              {t('platformBalancePage.tableTitle', 'Магазины за сегодня ({date}, 00:00 – 24:00)', { date: dateLabel })}
+              {t('platformBalancePage.tableTitle', 'Магазины за сегодня ({{date}}, 00:00 – 24:00)', { date: dateLabel })}
             </h2>
             <div style={{ fontSize: '0.8rem', color: '#888', marginTop: '4px' }}>
               {t('platformBalancePage.tableSubtitle', 'Сортировка: сверху магазины с последними изменениями (оплата / счёт / завершение заказа) · время по Ташкенту (UTC+5)')}
@@ -519,7 +518,7 @@ export default function PlatformBalancePage() {
                         >
                           {isBusy
                             ? t('platformBalancePage.processing', 'Обработка...')
-                            : t('platformBalancePage.payRestBtn', 'Оплатить остаток {sum} UZS', { sum: row.liveRest.toLocaleString('ru-RU') })}
+                            : t('platformBalancePage.payRestBtn', 'Оплатить остаток {{sum}} UZS', { sum: row.liveRest.toLocaleString('ru-RU') })}
                         </button>
                       ) : row.uninvoicedDebt > 0 ? (
                         <button
@@ -530,7 +529,7 @@ export default function PlatformBalancePage() {
                         >
                           {isBusy
                             ? t('platformBalancePage.processing', 'Обработка...')
-                            : t('platformBalancePage.createInvoiceBtn', 'Создать счёт {sum} UZS', { sum: row.uninvoicedDebt.toLocaleString('ru-RU') })}
+                            : t('platformBalancePage.createInvoiceBtn', 'Создать счёт {{sum}} UZS', { sum: row.uninvoicedDebt.toLocaleString('ru-RU') })}
                         </button>
                       ) : (
                         <button
