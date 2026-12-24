@@ -27,6 +27,13 @@ const INVOICE_BADGE = {
   cancelled: { key: 'badgeCancelled', def: 'Аннулирован', type: 'none' }
 };
 
+// Закреплённая колонка действий: всегда видна при горизонтальном скролле
+const STICKY_RIGHT = {
+  position: 'sticky',
+  right: 0,
+  boxShadow: '-6px 0 8px -6px rgba(0,0,0,0.15)'
+};
+
 function withTimeout(promise, ms, timeoutMessage = 'Превышено время ожидания ответа сервера') {
   return Promise.race([
     promise,
@@ -36,6 +43,7 @@ function withTimeout(promise, ms, timeoutMessage = 'Превышено врем�
   ]);
 }
 
+// Дневное окно строго по Ташкенту (совпадает с getTashkentDayBounds в settle-cron)
 function getTodayBounds() {
   const now = new Date();
   const t = new Date(now.getTime() + TASHKENT_OFFSET_MS);
@@ -413,6 +421,14 @@ export default function PlatformBalancePage() {
 
   return (
     <div style={{ padding: '20px', maxWidth: '1150px', margin: '0 auto' }}>
+      <style>{`
+        .pb-scroll { scrollbar-width: thin; scrollbar-color: #e91e63 #fdeef9; }
+        .pb-scroll::-webkit-scrollbar { height: 10px; }
+        .pb-scroll::-webkit-scrollbar-track { background: #fdeef9; border-radius: 8px; }
+        .pb-scroll::-webkit-scrollbar-thumb { background: #e91e63; border-radius: 8px; }
+        .pb-scroll::-webkit-scrollbar-thumb:hover { background: #802c3d; }
+      `}</style>
+
       <h1 style={{ marginBottom: '24px', textAlign: 'center' }}>{t('platformBalancePage.title')}</h1>
 
       <div style={{ padding: '28px', backgroundColor: '#e8f5e9', borderRadius: '12px', textAlign: 'center', marginBottom: '24px', boxShadow: '0 2px 8px rgba(0,0,0,0.08)' }}>
@@ -453,9 +469,9 @@ export default function PlatformBalancePage() {
         </div>
       )}
 
-      <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflowX: 'auto' }}>
+      <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <h2 style={{ margin: 0, fontSize: '1.2rem' }}>
               {t('platformBalancePage.tableTitle', 'Магазины за сегодня ({{date}}, 00:00 – 24:00)', { date: dateLabel })}
             </h2>
@@ -467,86 +483,89 @@ export default function PlatformBalancePage() {
             type="button"
             onClick={() => fetchPlatformData({ showSpinner: true })}
             disabled={Boolean(processingShopId) || dataLoading}
-            style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: '600', whiteSpace: 'nowrap' }}
+            style={{ flexShrink: 0, padding: '8px 14px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', color: '#333', cursor: 'pointer', fontWeight: '600', whiteSpace: 'nowrap' }}
           >
             {t('platformBalancePage.refresh', '🔄 Обновить')}
           </button>
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-          <thead>
-            <tr style={{ backgroundColor: '#fafafa', borderBottom: '1px solid #e0e0e0' }}>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colShop', 'Магазин')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colOrders', 'Заказов')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colTodaySales', 'Продажи за сегодня')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colTodayDebt', 'Долг за сегодня (5%)')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colShopDebt', 'Долг магазина')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colPaidToday', 'Оплачено сегодня')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colLastPayment', 'Последняя оплата')}</th>
-              <th style={{ padding: '12px 16px' }}>{t('platformBalancePage.colStatus', 'Статус')}</th>
-              <th style={{ padding: '12px 16px', textAlign: 'right' }}>{t('platformBalancePage.colAction', 'Действие')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shopsSummary.length === 0 ? (
-              <tr>
-                <td colSpan={9} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
-                  {t('platformBalancePage.noShops', 'Магазины не найдены')}
-                </td>
+
+        <div className="pb-scroll" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+          <table style={{ width: '100%', minWidth: '1080px', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <thead>
+              <tr style={{ backgroundColor: '#fafafa', borderBottom: '1px solid #e0e0e0' }}>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colShop', 'Магазин')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colOrders', 'Заказов')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colTodaySales', 'Продажи за сегодня')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colTodayDebt', 'Долг за сегодня (5%)')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colShopDebt', 'Долг магазина')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colPaidToday', 'Оплачено сегодня')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colLastPayment', 'Последняя оплата')}</th>
+                <th style={{ padding: '12px 16px', whiteSpace: 'nowrap' }}>{t('platformBalancePage.colStatus', 'Статус')}</th>
+                <th style={{ padding: '12px 16px', textAlign: 'right', whiteSpace: 'nowrap', ...STICKY_RIGHT, backgroundColor: '#fafafa' }}>{t('platformBalancePage.colAction', 'Действие')}</th>
               </tr>
-            ) : (
-              shopsSummary.map((row) => {
-                const isBusy = processingShopId === row.shopId;
-                return (
-                  <tr key={row.shopId} style={{ borderBottom: '1px solid #f0f0f0' }}>
-                    <td style={{ padding: '12px 16px', fontWeight: '600' }}>{row.shopName}</td>
-                    <td style={{ padding: '12px 16px' }}>{row.ordersCount}</td>
-                    <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600' }}>{row.todaySales.toLocaleString('ru-RU')} UZS</td>
-                    <td style={{ padding: '12px 16px', fontWeight: '700', color: row.todayDebt > 0 ? '#d63384' : '#555' }}>{row.todayDebt.toLocaleString('ru-RU')} UZS</td>
-                    <td style={{ padding: '12px 16px', fontWeight: '700', color: row.commissionDebt > 0 ? '#d63384' : '#555' }}>{row.commissionDebt.toLocaleString('ru-RU')} UZS</td>
-                    <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600' }}>{row.paidToday.toLocaleString('ru-RU')} UZS</td>
-                    <td style={{ padding: '12px 16px', color: '#555', whiteSpace: 'nowrap' }}>{fmtDateTime(row.lastPaymentIso)}</td>
-                    <td style={{ padding: '12px 16px' }}>
-                      <span style={badgeStyle(row.badgeType)}>{t(`platformBalancePage.${row.badgeKey}`, row.badgeDef)}</span>
-                    </td>
-                    <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                      {row.liveInvoice ? (
-                        <button
-                          type="button"
-                          disabled={isBusy || row.liveRest <= 0}
-                          onClick={() => handlePayInvoice(row)}
-                          style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy || row.liveRest <= 0 ? 'not-allowed' : 'pointer', backgroundColor: '#2e7d32', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
-                        >
-                          {isBusy
-                            ? t('platformBalancePage.processing', 'Обработка...')
-                            : t('platformBalancePage.payRestBtn', 'Оплатить остаток {{sum}} UZS', { sum: row.liveRest.toLocaleString('ru-RU') })}
-                        </button>
-                      ) : row.uninvoicedDebt > 0 ? (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleCreateInvoice(row)}
-                          style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy ? 'not-allowed' : 'pointer', backgroundColor: '#e91e63', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
-                        >
-                          {isBusy
-                            ? t('platformBalancePage.processing', 'Обработка...')
-                            : t('platformBalancePage.createInvoiceBtn', 'Создать счёт {{sum}} UZS', { sum: row.uninvoicedDebt.toLocaleString('ru-RU') })}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: 'not-allowed', backgroundColor: '#e9ecef', color: '#868e96' }}
-                        >
-                          {t('platformBalancePage.createAndPayDisabled', 'Создать и оплатить счёт')}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shopsSummary.length === 0 ? (
+                <tr>
+                  <td colSpan={9} style={{ padding: '24px', textAlign: 'center', color: '#777' }}>
+                    {t('platformBalancePage.noShops', 'Магазины не найдены')}
+                  </td>
+                </tr>
+              ) : (
+                shopsSummary.map((row) => {
+                  const isBusy = processingShopId === row.shopId;
+                  return (
+                    <tr key={row.shopId} style={{ borderBottom: '1px solid #f0f0f0' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: '600' }}>{row.shopName}</td>
+                      <td style={{ padding: '12px 16px' }}>{row.ordersCount}</td>
+                      <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600', whiteSpace: 'nowrap' }}>{row.todaySales.toLocaleString('ru-RU')} UZS</td>
+                      <td style={{ padding: '12px 16px', fontWeight: '700', color: row.todayDebt > 0 ? '#d63384' : '#555', whiteSpace: 'nowrap' }}>{row.todayDebt.toLocaleString('ru-RU')} UZS</td>
+                      <td style={{ padding: '12px 16px', fontWeight: '700', color: row.commissionDebt > 0 ? '#d63384' : '#555', whiteSpace: 'nowrap' }}>{row.commissionDebt.toLocaleString('ru-RU')} UZS</td>
+                      <td style={{ padding: '12px 16px', color: '#2e7d32', fontWeight: '600', whiteSpace: 'nowrap' }}>{row.paidToday.toLocaleString('ru-RU')} UZS</td>
+                      <td style={{ padding: '12px 16px', color: '#555', whiteSpace: 'nowrap' }}>{fmtDateTime(row.lastPaymentIso)}</td>
+                      <td style={{ padding: '12px 16px' }}>
+                        <span style={badgeStyle(row.badgeType)}>{t(`platformBalancePage.${row.badgeKey}`, row.badgeDef)}</span>
+                      </td>
+                      <td style={{ padding: '12px 16px', textAlign: 'right', ...STICKY_RIGHT, backgroundColor: '#fff' }}>
+                        {row.liveInvoice ? (
+                          <button
+                            type="button"
+                            disabled={isBusy || row.liveRest <= 0}
+                            onClick={() => handlePayInvoice(row)}
+                            style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy || row.liveRest <= 0 ? 'not-allowed' : 'pointer', backgroundColor: '#2e7d32', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
+                          >
+                            {isBusy
+                              ? t('platformBalancePage.processing', 'Обработка...')
+                              : t('platformBalancePage.payRestBtn', 'Оплатить остаток {{sum}} UZS', { sum: row.liveRest.toLocaleString('ru-RU') })}
+                          </button>
+                        ) : row.uninvoicedDebt > 0 ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleCreateInvoice(row)}
+                            style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: isBusy ? 'not-allowed' : 'pointer', backgroundColor: '#e91e63', color: '#fff', opacity: isBusy ? 0.7 : 1 }}
+                          >
+                            {isBusy
+                              ? t('platformBalancePage.processing', 'Обработка...')
+                              : t('platformBalancePage.createInvoiceBtn', 'Создать счёт {{sum}} UZS', { sum: row.uninvoicedDebt.toLocaleString('ru-RU') })}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', fontWeight: '600', fontSize: '0.88rem', whiteSpace: 'nowrap', cursor: 'not-allowed', backgroundColor: '#e9ecef', color: '#868e96' }}
+                          >
+                            {t('platformBalancePage.createAndPayDisabled', 'Создать и оплатить счёт')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
