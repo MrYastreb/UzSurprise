@@ -9,16 +9,25 @@ import {
 } from '../utils/balance';
 
 const TZ = 'Asia/Tashkent';
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
 
-function getTodayRange() {
+// Дневное окно строго по Ташкенту — совпадает с ночным кроном и /platform-balance
+function getTodayBounds() {
   const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-  return {
-    startIso: start.toISOString(),
-    endIso: end.toISOString(),
-    dateLabel: now.toLocaleDateString('ru-RU')
-  };
+  const t = new Date(now.getTime() + TASHKENT_OFFSET_MS);
+  const year = t.getUTCFullYear();
+  const month = t.getUTCMonth();
+  const day = t.getUTCDate();
+  const startMs = Date.UTC(year, month, day, 0, 0, 0, 0) - TASHKENT_OFFSET_MS;
+  const endMs = Date.UTC(year, month, day, 23, 59, 59, 999) - TASHKENT_OFFSET_MS;
+  const lookbackIso = new Date(startMs - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const dateLabel = new Date(startMs).toLocaleDateString('ru-RU', {
+    timeZone: TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+  return { startMs, endMs, lookbackIso, dateLabel };
 }
 
 function fmtDateTime(iso) {
@@ -47,23 +56,19 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
   const [todayStats, setTodayStats] = useState({
     sales: 0,
     debt: 0,
-    dateLabel: getTodayRange().dateLabel
+    dateLabel: getTodayBounds().dateLabel
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [errorType, setErrorType] = useState(null); // 'no_shop' | 'fetch'
-  // История бонусов покупателя (Этап F: бонусная модель)
+  // История бонусов покупателя (бонусная модель, ЗРУ-578)
   const [bonusTxs, setBonusTxs] = useState([]);
   const [bonusTotals, setBonusTotals] = useState({ earned: 0, spent: 0 });
   const currentUserId = user?.id || null;
   const hasLoadedOnceRef = useRef(false);
 
   const fetchTodaySellerStats = useCallback(async (shopId) => {
-    const { dateLabel } = getTodayRange();
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const lookbackIso = new Date(startOfToday.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const { startMs, endMs, lookbackIso, dateLabel } = getTodayBounds();
 
     // 1. Название магазина
     let resolvedShopName = '';
@@ -78,8 +83,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       console.warn('Не удалось загрузить название магазина:', e);
     }
 
-    // 2. Завершённые заказы магазина за сегодня (00:00 - 24:00) по completed_at (с fallback на created_at)
-    // Legasy-колонка order_status удалена из схемы (гигиена Этапа 5) — не читаем её.
+    // 2. Завершённые заказы магазина за сегодня (00:00–24:00 Ташкент) по completed_at (fallback created_at)
     const { data: ordersData, error: ordersError } = await supabase
       .from('orders')
       .select(
@@ -90,11 +94,8 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
     if (ordersError) {
       throw ordersError;
     }
-    const startMs = startOfToday.getTime();
-    const endMs = endOfToday.getTime();
     const todayOrders = (Array.isArray(ordersData) ? ordersData : []).filter((o) => {
-      const isCompleted = o.status === 'completed';
-      if (!isCompleted) return false;
+      if (o.status !== 'completed') return false;
       const effectiveDate = o.completed_at || o.created_at;
       const effectiveMs = effectiveDate ? new Date(effectiveDate).getTime() : NaN;
       return !Number.isNaN(effectiveMs) && effectiveMs >= startMs && effectiveMs <= endMs;
@@ -143,7 +144,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
         if (!isCancelled()) {
           setBalance(0);
           setShopName('');
-          setTodayStats({ sales: 0, debt: 0, dateLabel: getTodayRange().dateLabel });
+          setTodayStats({ sales: 0, debt: 0, dateLabel: getTodayBounds().dateLabel });
           setBonusTxs([]);
           setBonusTotals({ earned: 0, spent: 0 });
           setError(null);
@@ -168,7 +169,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
-          setError('Balansni yuklab bolmadi.');
+          setError(t('balancePage.loadError', 'Не удалось загрузить баланс'));
           setErrorType('fetch');
         }
       }, 8000);
@@ -251,7 +252,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
       } catch (err) {
         if (isCancelled()) return;
         console.error('❌ Xatolik:', err);
-        setError('Balansni yuklab bolmadi.');
+        setError(t('balancePage.loadError', 'Не удалось загрузить баланс'));
         setErrorType('fetch');
       } finally {
         clearTimeout(watchdogTimer);
@@ -321,22 +322,25 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             {error}
           </p>
           {errorType === 'no_shop' ? (
-            <a
-              href="/create-shop"
+            <button
+              type="button"
+              onClick={() => navigate('/create-shop')}
               style={{
                 display: 'inline-block',
                 backgroundColor: '#e91e63',
                 color: 'white',
+                border: 'none',
                 padding: '10px 20px',
                 borderRadius: '8px',
-                textDecoration: 'none',
+                cursor: 'pointer',
                 fontWeight: 'bold'
               }}
             >
               {t('balancePage.createShopBtn')}
-            </a>
+            </button>
           ) : (
             <button
+              type="button"
               onClick={() => fetchBalance({ showSpinner: true })}
               style={{
                 backgroundColor: '#e91e63',
@@ -348,7 +352,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 fontWeight: 'bold'
               }}
             >
-              🔄 {t('shopsPage.retry') || 'Повторить'}
+              🔄 {t('balancePage.retry', 'Повторить')}
             </button>
           )}
         </div>
@@ -391,7 +395,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           </strong>
         </div>
 
-        {/* Блок статистики за сегодня (00:00 - 24:00) для продавца */}
+        {/* Блок статистики за сегодня (00:00–24:00 Ташкент) для продавца */}
         {isSeller && (
           <div style={{
             padding: '14px 16px',
@@ -400,11 +404,11 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             border: '1px solid #e9ecef'
           }}>
             <div style={{ fontSize: '0.9rem', fontWeight: '600', color: '#495057', marginBottom: '10px' }}>
-              За сегодня ({todayStats.dateLabel}, 00:00 – 24:00)
+              {t('balancePage.todayTitle', 'За сегодня ({{date}}, 00:00 – 24:00)', { date: todayStats.dateLabel })}
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <span style={{ fontSize: '0.95rem', color: '#333' }}>
-                Поступило за сегодня (проданные товары):
+                {t('balancePage.todaySalesLabel', 'Поступило за сегодня (проданные товары):')}
               </span>
               <strong style={{ fontSize: '1.05rem', color: '#198754' }}>
                 {todayStats.sales.toLocaleString('ru-RU')} UZS
@@ -412,7 +416,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: '0.95rem', color: '#333' }}>
-                Долг платформе (5%):
+                {t('balancePage.todayDebtLabel', 'Долг платформе (5%):')}
               </span>
               <strong style={{ fontSize: '1.05rem', color: todayStats.debt > 0 ? '#d63384' : '#495057' }}>
                 {todayStats.debt.toLocaleString('ru-RU')} UZS
@@ -498,7 +502,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
                 onClick={() => fetchBalance({ showSpinner: true })}
                 style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #ccc', backgroundColor: '#f8f9fa', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', whiteSpace: 'nowrap' }}
               >
-                🔄 {t('shopsPage.retry', 'Обновить')}
+                🔄 {t('balancePage.refresh', 'Обновить')}
               </button>
             </div>
             {bonusTxs.length === 0 ? (
