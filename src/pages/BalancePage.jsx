@@ -7,6 +7,7 @@ import {
   subscribeToUserBalance,
   subscribeToShopBalance
 } from '../utils/balance';
+import SellerSalesStats from '../components/SellerSalesStats';
 
 const TZ = 'Asia/Tashkent';
 const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
@@ -362,7 +363,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
 
   const isSeller = currentRole === 'seller' && currentShopId;
   return (
-    <div style={{ padding: '20px', maxWidth: '600px', margin: '0 auto' }}>
+    <div style={{ padding: '20px', maxWidth: '760px', margin: '0 auto' }}>
       <h2 style={{ marginBottom: '15px' }}>{t('balancePage.title')}</h2>
 
       {/* Карточка баланса */}
@@ -386,7 +387,7 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             🏪 {shopName}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isSeller ? '18px' : '15px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
           <span style={{ fontSize: '1.1rem', color: '#495057', fontWeight: '500' }}>
             {isSeller ? t('balancePage.shopBalance') : t('balancePage.bonusBalance', 'Доступно бонусов')}
           </span>
@@ -394,14 +395,28 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             {balance.toLocaleString('ru-RU')} UZS
           </strong>
         </div>
+        {isSeller && (
+          <div style={{
+            fontSize: '0.78rem',
+            color: '#8a6d3b',
+            backgroundColor: '#fff8e1',
+            border: '1px solid #ffe082',
+            borderRadius: '8px',
+            padding: '8px 10px',
+            marginBottom: '14px'
+          }}>
+            {t('balancePage.ledgerNote', 'Внутренний реестр выручки: отражает продажи через приложение. Реальные деньги за товар поступают напрямую от покупателя; комиссия 5% списывается с привязанной карты.')}
+          </div>
+        )}
 
-        {/* Блок статистики за сегодня (00:00–24:00 Ташкент) для продавца */}
+        {/* Блок статистики за сегодня (00:00–24:00 Ташкент) для продавца — сохранён из коммита */}
         {isSeller && (
           <div style={{
             padding: '14px 16px',
             backgroundColor: '#f8f9fa',
             borderRadius: '12px',
-            border: '1px solid #e9ecef'
+            border: '1px solid #e9ecef',
+            marginBottom: '14px'
           }}>
             <div style={{ fontSize: '0.9rem', fontWeight: '600', color: '#495057', marginBottom: '10px' }}>
               {t('balancePage.todayTitle', 'За сегодня ({{date}}, 00:00 – 24:00)', { date: todayStats.dateLabel })}
@@ -425,6 +440,9 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
           </div>
         )}
 
+        {/* Аналитика периодов (новый отдельный компонент): вчера / 7 дней / месяц / конкретный день + комиссия и чистыми */}
+        {isSeller && <SellerSalesStats shopId={currentShopId} />}
+
         {/* Вход в кабинет «Финансы и комиссия» (только продавец) */}
         {isSeller && (
           <button
@@ -446,7 +464,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
             💳 {t('balancePage.financeCabinet', 'Финансы и комиссия')}
           </button>
         )}
-
         {/* Подсказка о назначении бонусов (только покупатель) */}
         {!isSeller && (
           <div style={{ fontSize: '0.85rem', color: '#777' }}>
@@ -476,7 +493,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
               </div>
             </div>
           </div>
-
           <div style={{
             padding: '12px 16px',
             borderRadius: '10px',
@@ -491,7 +507,6 @@ export default function BalancePage({ user, currentRole, currentShopId }) {
               'Бонусные баллы не являются электронными деньгами: их нельзя пополнить, вывести или перевести другому лицу. Баллы начисляются платформой и используются только для оплаты заказов внутри сервиса.'
             )}
           </div>
-
           <div style={{ backgroundColor: '#fff', borderRadius: '12px', border: '1px solid #e0e0e0', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' }}>
             <div style={{ padding: '14px 16px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', color: '#333' }}>
