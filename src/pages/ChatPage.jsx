@@ -9,16 +9,12 @@ const playMessageSound = () => {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)();
     const oscillator = audioContext.createOscillator();
     const gainNode = audioContext.createGain();
-
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
-
     oscillator.frequency.value = 800;
     oscillator.type = 'sine';
-
     gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
     gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
-
     oscillator.start(audioContext.currentTime);
     oscillator.stop(audioContext.currentTime + 0.3);
   } catch (err) {
@@ -36,7 +32,7 @@ const showBrowserNotification = (title, body) => {
   }
 };
 
-export default function ChatPage({ user, activeShop, isSellerMode }) {
+export default function ChatPage({ user, activeShop, isSellerMode, isAdminView }) {
   const { t } = useTranslation();
   const { conversationId } = useParams();
   const navigate = useNavigate();
@@ -48,14 +44,15 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const [error, setError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState('default');
-
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
-
   const currentUserId = user?.id || null;
   const activeShopId = activeShop?.id || null;
-  const isAdminUser =
-    user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com' || user?.role === 'owner';
+
+  // Админ-просмотр (все чаты, только чтение) — ТОЛЬКО по явному prop из App.
+  // НЕ определяется по user.role / user.email: иначе владелец не может писать
+  // как покупатель/продавец. В buyer/seller isAdmin === false → полноценный чат.
+  const isAdmin = isAdminView === true;
 
   useEffect(() => {
     if ('Notification' in window && Notification.permission === 'default') {
@@ -74,39 +71,32 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   const loadConversations = useCallback(
     async ({ isCancelled = () => false } = {}) => {
       if (!currentUserId) return;
-
       setLoading(true);
       setError(null);
-
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
           setError('Loading took too long');
         }
       }, 8000);
-
       try {
         let ordersPath =
           '/orders?select=id,buyer_id,shop_id,created_at,shops(id,name,owner_id),order_items(products(name_ru,image_url))&order=created_at.desc';
-
-        if (isAdminUser && !activeShopId) {
-          // Все заказы для администратора
+        if (isAdmin && !activeShopId) {
+          // Все заказы — только в явном админ-режиме
         } else if (isSellerMode && activeShopId) {
           ordersPath += `&shop_id=eq.${encodeURIComponent(activeShopId)}`;
         } else {
           ordersPath += `&buyer_id=eq.${encodeURIComponent(currentUserId)}`;
         }
-
         const ordersRaw = await supabaseRestGet(ordersPath);
         if (isCancelled()) return;
-
         const ordersData = Array.isArray(ordersRaw) ? ordersRaw : [];
         if (ordersData.length === 0) {
           setConversations([]);
           setError(null);
           return;
         }
-
         const buyerIds = [...new Set(ordersData.map((o) => o.buyer_id).filter(Boolean))];
         let usersMap = {};
         if (buyerIds.length > 0) {
@@ -115,14 +105,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             `/users?select=id,email,first_name,last_name&id=in.(${encodedIds})`
           );
           if (isCancelled()) return;
-
           if (Array.isArray(usersRaw)) {
             usersRaw.forEach((u) => {
               usersMap[u.id] = u;
             });
           }
         }
-
         const orderIds = ordersData.map((o) => o.id).filter(Boolean);
         let allMessages = [];
         if (orderIds.length > 0) {
@@ -135,10 +123,8 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             allMessages = msgsRaw;
           }
         }
-
         const messagesMap = {};
         const unreadMap = {};
-
         allMessages.forEach((msg) => {
           const key = msg.conversation_id;
           if (key) {
@@ -150,37 +136,31 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             }
           }
         });
-
         const convsList = ordersData.map((order) => {
           const orderId = order.id;
           const recentMsg = messagesMap[orderId];
-
           const lastMessageText =
             recentMsg?.content || (recentMsg?.image_url ? t('chat.photo') : '');
           const lastMessageTime = recentMsg?.created_at;
           const unreadCount = unreadMap[orderId] || 0;
-
           const orderUser = usersMap[order.buyer_id];
           const buyerName =
             `${orderUser?.first_name || ''} ${orderUser?.last_name || ''}`.trim() ||
             orderUser?.email ||
             t('nav.buyer');
           const shopName = order.shops?.name || '';
-
           let productImage = null;
           let productName = null;
           if (order.order_items && order.order_items[0]?.products) {
             productImage = order.order_items[0].products.image_url;
             productName = order.order_items[0].products.name_ru;
           }
-
           let titleName;
-          if (isAdminUser || isSellerMode) {
+          if (isAdmin || isSellerMode) {
             titleName = `${shopName ? `[${shopName}] ` : ''}${buyerName} (${productName || 'Заказ'})`;
           } else {
             titleName = `${shopName || t('nav.shops')}${productName ? ` — ${productName}` : ''}`;
           }
-
           return {
             id: orderId,
             name: titleName,
@@ -193,7 +173,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             unreadCount
           };
         });
-
         setConversations(convsList);
         setError(null);
       } catch (err) {
@@ -207,41 +186,35 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }
       }
     },
-    [currentUserId, activeShopId, isSellerMode, isAdminUser, t]
+    [currentUserId, activeShopId, isSellerMode, isAdmin, t]
   );
 
   const loadConversation = useCallback(
     async (orderId, { isCancelled = () => false } = {}) => {
       if (!currentUserId) return;
-
       setLoading(true);
       setError(null);
-
       const watchdogTimer = setTimeout(() => {
         if (!isCancelled()) {
           setLoading(false);
           setError('Loading took too long');
         }
       }, 8000);
-
       try {
         const ordersRaw = await supabaseRestGet(
           `/orders?select=id,buyer_id,shop_id,shops(name,owner_id),order_items(products(name_ru,image_url))&id=eq.${encodeURIComponent(orderId)}&limit=1`
         );
         if (isCancelled()) return;
-
         const orderData = Array.isArray(ordersRaw) ? ordersRaw[0] : null;
         if (!orderData) {
           throw new Error('Заказ не найден');
         }
-
         let buyerName = t('nav.buyer');
         if (orderData.buyer_id) {
           const usersRaw = await supabaseRestGet(
             `/users?select=email,first_name,last_name&id=eq.${encodeURIComponent(orderData.buyer_id)}&limit=1`
           );
           if (isCancelled()) return;
-
           const userData = Array.isArray(usersRaw) ? usersRaw[0] : null;
           if (userData) {
             buyerName =
@@ -250,30 +223,25 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
               t('nav.buyer');
           }
         }
-
         const shopStr = orderData.shops?.name || t('nav.shops');
         const prodName = orderData.order_items?.[0]?.products?.name_ru || '';
         const buyerId = orderData.buyer_id;
         const ownerId = orderData.shops?.owner_id;
-
         const displayName = `${shopStr} / ${buyerName}${prodName ? ` — ${prodName}` : ''}`;
-
         setSelectedConversation({
           id: orderId,
           name: displayName,
           buyerId,
           ownerId
         });
-
         const msgsData = await supabaseRestGet(
           `/messages?select=*&conversation_id=eq.${encodeURIComponent(orderId)}&order=created_at.asc`
         );
         if (isCancelled()) return;
-
         setMessages(Array.isArray(msgsData) ? msgsData : []);
         setError(null);
-
-        if (!isAdminUser) {
+        // Отметки прочтения — только для участников, не для админ-просмотра
+        if (!isAdmin) {
           await supabase
             .from('messages')
             .update({ is_read: true })
@@ -292,7 +260,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }
       }
     },
-    [currentUserId, isAdminUser, t]
+    [currentUserId, isAdmin, t]
   );
 
   useEffect(() => {
@@ -301,14 +269,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       navigate('/login');
       return;
     }
-
     let cancelled = false;
     if (conversationId) {
       loadConversation(conversationId, { isCancelled: () => cancelled });
     } else {
       loadConversations({ isCancelled: () => cancelled });
     }
-
     return () => {
       cancelled = true;
     };
@@ -316,7 +282,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
 
   useEffect(() => {
     if (!conversationId || !currentUserId) return;
-
     const channel = supabase
       .channel(`chat:order:${conversationId}`)
       .on(
@@ -334,7 +299,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             }
             return [...prev, payload.new];
           });
-
           if (payload.new.sender_id !== currentUserId) {
             playMessageSound();
             if (document.hidden) {
@@ -361,21 +325,18 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
   }, [conversationId, currentUserId, t]);
 
   const handleSend = async (imageUrl = null) => {
-    if (isAdminUser || !currentUserId) return;
+    if (isAdmin || !currentUserId) return;
     if ((!newMessage.trim() && !imageUrl) || !selectedConversation) return;
     try {
-      let recipientId = selectedConversation.buyerId;
-      if (!isAdminUser) {
-        recipientId = isSellerMode ? selectedConversation.buyerId : selectedConversation.ownerId;
-      }
-
+      const recipientId = isSellerMode
+        ? selectedConversation.buyerId
+        : selectedConversation.ownerId;
       const msgData = {
         conversation_id: selectedConversation.id,
         sender_id: currentUserId,
@@ -385,22 +346,18 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         is_read: false,
         created_at: new Date().toISOString()
       };
-
       const { data, error: insertError } = await supabase
         .from('messages')
         .insert(msgData)
         .select()
         .single();
-
       if (insertError) throw insertError;
-
       if (data) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === data.id)) return prev;
           return [...prev, data];
         });
       }
-
       setNewMessage('');
     } catch (err) {
       console.error('Ошибка отправки:', err);
@@ -409,7 +366,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   };
 
   const handleFileUpload = async (e) => {
-    if (isAdminUser) return;
+    if (isAdmin) return;
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
@@ -421,17 +378,13 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
       const fileExt = file.name.split('.').pop();
       const fileName = `${Date.now()}-${Math.random()}.${fileExt}`;
       const filePath = `${fileName}`;
-
       const { error: uploadError } = await supabase.storage
         .from('chat-images')
         .upload(filePath, file);
-
       if (uploadError) throw uploadError;
-
       const { data: { publicUrl } } = supabase.storage
         .from('chat-images')
         .getPublicUrl(filePath);
-
       await handleSend(publicUrl);
     } catch (uploadErr) {
       console.error('Ошибка загрузки:', uploadErr);
@@ -449,7 +402,6 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
   if (loading) {
     return <div style={{ padding: '40px', textAlign: 'center' }}>{t('common.loading')}</div>;
   }
-
   if (error && (conversationId ? !selectedConversation : conversations.length === 0)) {
     return (
       <div style={{ padding: '40px', textAlign: 'center', color: '#d32f2f' }}>
@@ -477,23 +429,20 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
     const uniqueMessages = messages.filter(
       (msg, index, self) => index === self.findIndex((m) => m.id === msg.id)
     );
-
     return (
       <div style={{ padding: '20px', maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', height: 'calc(100vh - 100px)' }}>
         <button
-          onClick={() => navigate(isAdminUser ? '/admin' : '/chat')}
+          onClick={() => navigate(isAdmin ? '/admin' : '/chat')}
           style={{ marginBottom: '10px', padding: '10px', cursor: 'pointer', backgroundColor: '#e91e63', color: 'white', border: 'none', borderRadius: '4px', width: '100%' }}
         >
-          {isAdminUser ? '← Назад в админ-панель' : t('chat.backToList')}
+          {isAdmin ? t('chat.backToAdmin', '← Назад в админ-панель') : t('chat.backToList')}
         </button>
         <h2 style={{ marginBottom: '10px', fontSize: '1.2rem' }}>💬 {selectedConversation.name}</h2>
-
         {notificationPermission === 'denied' && (
           <div style={{ padding: '8px', backgroundColor: '#fff3cd', borderRadius: '4px', marginBottom: '10px', fontSize: '0.85rem' }}>
             {t('chat.notificationsDisabled')}
           </div>
         )}
-
         <div style={{
           border: '1px solid #ddd',
           borderRadius: '8px',
@@ -505,7 +454,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
         }}>
           {uniqueMessages.length === 0 ? (
             <p style={{ color: '#999', textAlign: 'center', padding: '40px' }}>
-              {isAdminUser ? 'В этом чате пока нет сообщений.' : t('chat.noMessages')}
+              {isAdmin ? t('chat.adminEmpty', 'В этом чате пока нет сообщений.') : t('chat.noMessages')}
             </p>
           ) : (
             uniqueMessages.map((msg) => {
@@ -573,8 +522,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
           )}
           <div ref={messagesEndRef} />
         </div>
-
-        {isAdminUser ? (
+        {isAdmin ? (
           <div style={{
             padding: '12px',
             backgroundColor: '#f1f3f5',
@@ -584,7 +532,7 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
             fontSize: '0.9rem',
             border: '1px solid #dee2e6'
           }}>
-            🔒 Режим просмотра администратора (отправка сообщений недоступна)
+            {t('chat.adminReadonly', '🔒 Режим просмотра администратора (отправка сообщений недоступна)')}
           </div>
         ) : (
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
@@ -678,13 +626,11 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
                     }}
                   />
                 )}
-
-                <div style={{ flex: 1, minWidth: '0' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                     <div style={{ fontWeight: '600', fontSize: '1rem', color: '#333' }}>
                       {conv.name}
                     </div>
-
                     {conv.unreadCount > 0 && (
                       <div style={{
                         backgroundColor: '#e91e63',
@@ -693,13 +639,12 @@ export default function ChatPage({ user, activeShop, isSellerMode }) {
                         padding: '2px 8px',
                         fontSize: '0.75rem',
                         fontWeight: 'bold',
-                        flexShrink: '0'
+                        flexShrink: 0
                       }}>
                         {conv.unreadCount}
                       </div>
                     )}
                   </div>
-
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{
                       color: conv.unreadCount > 0 ? '#333' : '#666',
