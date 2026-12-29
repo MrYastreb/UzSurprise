@@ -32,14 +32,14 @@ const MAX_SHOPS = 2;
 const OWNER_EMAIL = 'abduvahob.fg@gmail.com';
 
 /* ============================================================
-ПРАВИЛО (deadlock supabase-js):
-внутри onAuthStateChange нельзя делать await-вызовы к Supabase.
-Callback синхронный, работа вынесена в setTimeout(0).
-ОЧЕРЕДЬ СИНХРОНИЗАЦИИ:
-undefined -> очереди нет
-null      -> явный выход (logout)
-object    -> загрузить профиль этого пользователя
-============================================================ */
+   ПРАВИЛО (deadlock supabase-js):
+   внутри onAuthStateChange нельзя делать await-вызовы к Supabase.
+   Callback синхронный, работа вынесена в setTimeout(0).
+   ОЧЕРЕДЬ СИНХРОНИЗАЦИИ:
+     undefined -> очереди нет
+     null      -> явный выход (logout)
+     object    -> загрузить профиль этого пользователя
+   ============================================================ */
 const withTimeout = (promise, ms, label) =>
   Promise.race([
     promise,
@@ -51,7 +51,9 @@ const withTimeout = (promise, ms, label) =>
 function App() {
   const [user, setUser] = useState(null);
   const [activeShop, setActiveShop] = useState(null);
-  const [isSellerMode, setIsSellerMode] = useState(false);
+  // Явный режим роли: 'buyer' | 'seller' | 'admin'.
+  // Админ-просмотр всех чатов — только когда явно выбран 'admin'.
+  const [roleMode, setRoleMode] = useState('buyer');
   const [loading, setLoading] = useState(true);
   const mountedRef = useRef(true);
   const syncingRef = useRef(false);
@@ -75,7 +77,7 @@ function App() {
           if (mountedRef.current) {
             setUser(null);
             setActiveShop(null);
-            setIsSellerMode(false);
+            setRoleMode('buyer');
             setLoading(false);
           }
           break;
@@ -89,7 +91,7 @@ function App() {
           loadedUserIdRef.current = null;
           if (mountedRef.current) {
             setActiveShop(null);
-            setIsSellerMode(false);
+            setRoleMode('buyer');
           }
         }
         const userEmail = currentUser.email;
@@ -227,6 +229,7 @@ function App() {
   }, [loadProfile]);
 
   const handleToggleShop = (shop) => setActiveShop(shop);
+
   const handleAddShop = async (newShop) => {
     try {
       const { data: wallet, error: walletError } = await supabase
@@ -266,8 +269,8 @@ function App() {
       <AppContent
         user={user}
         activeShop={activeShop}
-        isSellerMode={isSellerMode}
-        setIsSellerMode={setIsSellerMode}
+        roleMode={roleMode}
+        setRoleMode={setRoleMode}
         handleToggleShop={handleToggleShop}
         handleAddShop={handleAddShop}
       />
@@ -275,10 +278,12 @@ function App() {
   );
 }
 
-function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleToggleShop, handleAddShop }) {
+function AppContent({ user, activeShop, roleMode, setRoleMode, handleToggleShop, handleAddShop }) {
   const navigate = useNavigate();
   const { i18n } = useTranslation();
   const [totalUnreadCount, setTotalUnreadCount] = useState(0);
+  const isSellerMode = roleMode === 'seller';
+  const isAdminView = roleMode === 'admin';
 
   const handleShopSwitch = (shop) => {
     handleToggleShop(shop);
@@ -287,6 +292,10 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
 
   const isAdminUser =
     user?.role === 'admin' || user?.email === OWNER_EMAIL || user?.role === 'owner';
+
+  // В режимах покупателя/продавца чат получает обычный профиль (без admin-роли),
+  // чтобы не включался режим «все чаты, только чтение». Админ-просмотр — только при isAdminView.
+  const chatUser = isAdminView ? user : (user ? { ...user, role: 'user' } : user);
 
   const footerTexts = {
     ru: { offer: 'Публичная оферта', partner: 'Договор для партнёров', privacy: 'Политика конфиденциальности', rights: '© 2026 Surprise.uz. Все права защищены.' },
@@ -314,7 +323,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       running = true;
       try {
         let conversationIds = [];
-        if (user.isSeller && activeShop) {
+        if (user.isSeller && activeShop && isSellerMode) {
           const { data: orders } = await withTimeout(
             supabase.from('orders').select('buyer_id').eq('shop_id', activeShop.id),
             8000,
@@ -383,7 +392,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
-  }, [user?.id, user?.isSeller, activeShop?.id]);
+  }, [user?.id, user?.isSeller, activeShop?.id, isSellerMode]);
 
   return (
     <div className="app" translate="no">
@@ -391,8 +400,8 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
         user={user}
         activeShop={activeShop}
         onToggleShop={handleShopSwitch}
-        isSellerMode={isSellerMode}
-        setIsSellerMode={setIsSellerMode}
+        roleMode={roleMode}
+        setRoleMode={setRoleMode}
         unreadMessagesCount={totalUnreadCount}
       />
       <main className="content">
@@ -405,7 +414,7 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
           <Route path="/partner-offer" element={<PartnerOfferPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/chat/:conversationId?" element={
-            user ? <ChatPage user={user} activeShop={activeShop} isSellerMode={isAdminUser ? false : isSellerMode} /> : <ProtectedRouteNotice />
+            user ? <ChatPage user={chatUser} activeShop={activeShop} isSellerMode={isSellerMode} isAdminView={isAdminView} /> : <ProtectedRouteNotice />
           } />
           <Route path="/login" element={!user ? <LoginPage /> : <Navigate to="/" />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -460,5 +469,4 @@ function AppContent({ user, activeShop, isSellerMode, setIsSellerMode, handleTog
 function ProtectedRouteNotice() {
   return <Navigate to="/login" replace />;
 }
-
 export default App;

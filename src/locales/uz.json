@@ -12,7 +12,10 @@
     "buyer": "Xaridor",
     "seller": "Sotuvçi",
     "login": "Kiriş",
-    "logout": "Çiqiş"
+    "logout": "Çiqiş",
+    "shareText": "Toğridan-toğri yetkazib beriş bilan eng yaxşi gullar va sovğalar!", 
+    "linkCopied": "Havola buferga nusxalandi!", 
+    "openedNewTab": "Yangi varaqada oçildi"
   },
   "common": {
     "loading": "Yuklanmoqda...",
@@ -23,7 +26,8 @@
     "back": "Orqaga",
     "submit": "Yuboriş",
     "confirm": "Tasdiqlaş",
-    "rights": "Barça huquqlar himoyalangan"
+    "rights": "Barça huquqlar himoyalangan",
+    "share": "Ulaşiş"
   },
   "chat": {
     "myDialogs": "Mening muloqotlarim",

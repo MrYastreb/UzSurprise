@@ -12,7 +12,10 @@
     "buyer": "Buyer",
     "seller": "Seller",
     "login": "Sign in",
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "shareText": "The best flowers and gifts with direct delivery!", 
+    "linkCopied": "Link copied to clipboard!", 
+    "openedNewTab": "Opened in a new tab"
   },
   "common": {
     "loading": "Loading...",
@@ -23,7 +26,8 @@
     "back": "Back",
     "submit": "Submit",
     "confirm": "Confirm",
-    "rights": "All rights reserved"
+    "rights": "All rights reserved",
+    "share": "Share"
   },
   "chat": {
     "myDialogs": "My Dialogues",

@@ -30,7 +30,7 @@ function ShareIcon() {
   );
 }
 
-export default function Navigation({ activeShop, onToggleShop, isSellerMode, setIsSellerMode, unreadMessagesCount = 0 }) {
+export default function Navigation({ activeShop, onToggleShop, roleMode, setRoleMode, unreadMessagesCount = 0 }) {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const location = useLocation();
@@ -41,8 +41,10 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
 
   const isAdminUser = user?.role === 'owner' || user?.role === 'admin' || user?.email === 'abduvahob.fg@gmail.com';
-  const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance' || (location.pathname.startsWith('/chat') && isAdminUser);
-  const currentActiveRole = isAdminPage ? 'admin' : (isSellerMode ? 'seller' : 'buyer');
+  // Админ-страницы — только явные админ-маршруты. /chat больше НЕ админ-страница.
+  const isAdminPage = location.pathname === '/admin' || location.pathname === '/platform-balance';
+  const isSellerMode = roleMode === 'seller';
+  const currentActiveRole = isAdminPage ? 'admin' : roleMode;
   const isShopsActive = location.pathname === '/shops' || location.pathname === '/manage-shops';
   const isCatalogActive = location.pathname === '/' || location.pathname === '/catalog';
   const isFavoritesActive = location.pathname === '/favorites';
@@ -123,6 +125,13 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
       setShareToast(t('nav.openedNewTab', 'Открыто в новой вкладке'));
     }
     setTimeout(() => setShareToast(null), 2500);
+  };
+
+  const goRole = (mode) => {
+    setRoleMode(mode);
+    if (mode === 'admin') navigate('/admin');
+    else if (mode === 'seller') navigate('/manage-shops');
+    else navigate('/shops');
   };
 
   // МОБИЛЬНАЯ ВЕРСИЯ
@@ -235,7 +244,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             }}>
               {isAdminUser && (
                 <button
-                  onClick={() => navigate('/admin')}
+                  onClick={() => goRole('admin')}
                   style={{
                     flex: 1,
                     padding: '10px 8px',
@@ -254,10 +263,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 </button>
               )}
               <button
-                onClick={() => {
-                  setIsSellerMode(false);
-                  navigate('/shops');
-                }}
+                onClick={() => goRole('buyer')}
                 style={{
                   flex: 1,
                   padding: '10px 8px',
@@ -275,10 +281,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 {t('nav.buyer')}
               </button>
               <button
-                onClick={() => {
-                  setIsSellerMode(true);
-                  navigate('/manage-shops');
-                }}
+                onClick={() => goRole('seller')}
                 style={{
                   flex: 1,
                   padding: '10px 8px',
@@ -945,7 +948,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
             }}>
               {isAdminUser && (
                 <button
-                  onClick={() => navigate('/admin')}
+                  onClick={() => goRole('admin')}
                   style={{
                     padding: '6px 10px',
                     border: 'none',
@@ -963,10 +966,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 </button>
               )}
               <button
-                onClick={() => {
-                  setIsSellerMode(false);
-                  navigate('/shops');
-                }}
+                onClick={() => goRole('buyer')}
                 style={{
                   padding: '6px 12px',
                   border: 'none',
@@ -983,10 +983,7 @@ export default function Navigation({ activeShop, onToggleShop, isSellerMode, set
                 {t('nav.buyer')}
               </button>
               <button
-                onClick={() => {
-                  setIsSellerMode(true);
-                  navigate('/manage-shops');
-                }}
+                onClick={() => goRole('seller')}
                 style={{
                   padding: '6px 12px',
                   border: 'none',
